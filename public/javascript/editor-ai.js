@@ -3,7 +3,6 @@
 //   generateTitles       "Suggest" next to the title: five titles from the story
 //   generateWithAI       "Continue writing": picks up where the story ends, or
 //                        drafts one from the title when the page is still empty
-//   generateCoverWithAI  "Generate" in the cover strip: an image from the title
 //
 // These lived inline in addBlog.ejs and editBlog.ejs, twice, and each looked
 // up its button by a class the button no longer had (.btn-toolbar-ai,
@@ -196,62 +195,6 @@
       .finally(function () { setBusy(btn, false); });
   }, true); // needs AI unlocked
 
-  // ---------------------------------------------------------------------
-  // AI cover image
-  // ---------------------------------------------------------------------
-  var COVER_STYLE = {
-    Professional: "minimalist, corporate, clean lines, high quality, business",
-    Casual: "lifestyle, cozy, warm lighting, photorealistic",
-    Funny: "cartoon, vibrant, colorful, playful, illustration",
-    Inspirational: "majestic, sunrise, cinematic, motivational, dreamy",
-    Technical: "blueprint, futuristic, tech, glowing, neon",
-  };
-
-  function loadImage(url) {
-    return new Promise(function (resolve, reject) {
-      var img = new Image();
-      var timer = setTimeout(function () { reject(new Error("timeout")); }, 45000);
-      img.onload = function () { clearTimeout(timer); resolve(url); };
-      img.onerror = function () { clearTimeout(timer); reject(new Error("failed")); };
-      img.src = url;
-    });
-  }
-
-  function showCover(url) {
-    var preview = $("coverPreview");
-    var aiInput = $("aiCoverURL");
-    preview.src = url;
-    aiInput.value = url;
-    preview.classList.remove("hidden");
-    $("removeCover").classList.remove("hidden");
-    $("coverControls").classList.add("hidden");
-    $("coverContainer").style.border = "none";
-    announce(aiInput, "change");
-  }
-
-  window.generateCoverWithAI = guard(function () {
-    var title = ($("title") ? $("title").value : "").trim();
-    if (!title) {
-      toast("Add a title first so the image has something to be about.");
-      return;
-    }
-    var tone = $("toneSelector") ? $("toneSelector").value : "Professional";
-    var seed = Math.floor(Math.random() * 100000);
-    var prompt = title + ", " + (COVER_STYLE[tone] || "minimalist, high quality") + ", detailed, aesthetically pleasing";
-    var aiUrl = "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt) +
-      "?width=1200&height=600&nologo=true&seed=" + seed + "&model=flux";
-    var btn = buttonFor("generateCoverWithAI");
-
-    setBusy(btn, true, "Generating…");
-    return loadImage(aiUrl)
-      .catch(function () {
-        toast("The image generator is busy, so here's a photo instead. Generate again for another.");
-        return loadImage("https://picsum.photos/seed/" + seed + "/1200/600");
-      })
-      .then(showCover)
-      .catch(function () {
-        throw new Error("Couldn't get a cover image right now. Try again, or upload one.");
-      })
-      .finally(function () { setBusy(btn, false); });
-  });
+  // The cover generator ("Generate" in the cover strip) lives in
+  // editor-cover.js with the cover's other sources.
 })();

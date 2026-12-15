@@ -296,15 +296,53 @@
     // Let the page sync non-input editors (e.g. Quill) from the restored fields.
     form.dispatchEvent(new CustomEvent("autosave:restored", { bubbles: true }));
   };
+  // The copy is dropped only once the server has stored the post: its
+  // response sets the lumina_saved cookie to the editor's autosave name. It
+  // used to be dropped on submit, before the server had answered, so a publish
+  // that failed (a bad cover, the cooldown, a network error) lost the post.
+  const PENDING_KEY = "lumina:autosave-pending";
+  const readCookie = (name) => {
+    const hit = document.cookie.split("; ").find((c) => c.indexOf(name + "=") === 0);
+    return hit ? decodeURIComponent(hit.slice(name.length + 1)) : "";
+  };
+  const readPending = () => {
+    try {
+      const p = JSON.parse(sessionStorage.getItem(PENDING_KEY) || "null");
+      return p && Date.now() - p.t < 6 * 60 * 60 * 1000 ? p : null;
+    } catch (_) { return null; }
+  };
+  const setPending = (name) => {
+    try {
+      if (name) sessionStorage.setItem(PENDING_KEY, JSON.stringify({ name, t: Date.now() }));
+      else sessionStorage.removeItem(PENDING_KEY);
+    } catch (_) {}
+  };
+  const settleSaved = () => {
+    const done = readCookie("lumina_saved");
+    if (!done) return;
+    try { localStorage.removeItem(AUTOSAVE_PREFIX + done); } catch (_) {}
+    document.cookie = "lumina_saved=; Max-Age=0; path=/; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
+    const p = readPending();
+    if (p && p.name === done) setPending(null);
+  };
+
   onReady(() => {
+    settleSaved();
+    const pending = readPending();
     document.querySelectorAll("[data-autosave]").forEach((el) => {
       const key = AUTOSAVE_PREFIX + el.dataset.autosave;
       const isForm = el.tagName === "FORM";
 
-      // 1) Offer to restore a previous draft.
+      // 1) A save of this editor was sent and never confirmed: put the post
+      //    straight back. Otherwise, offer to restore an older copy.
       let saved = null;
       try { saved = JSON.parse(localStorage.getItem(key) || "null"); } catch (_) {}
-      if (saved && saved.t) {
+      const cameBack = pending && pending.name === el.dataset.autosave;
+      if (cameBack) setPending(null);
+      if (cameBack && saved && saved.t && isForm) {
+        applyForm(el, saved.v || {});
+        window.showToast("Your post wasn't saved, so it's back in the editor as you left it.", "info", 6000);
+      } else if (saved && saved.t) {
         const hasContent = isForm
           ? Object.values(saved.v || {}).some((v) => v && String(v).trim())
           : saved.v && String(saved.v).trim();
@@ -348,9 +386,21 @@
       };
       el.addEventListener("input", save);
 
-      // 3) Clear the draft once the form is submitted.
+      // 3) On submit, save the latest now and remember that a save is on
+      //    its way (step 1 puts the post back if it doesn't go through).
       const form = isForm ? el : el.closest("form");
-      if (form) form.addEventListener("submit", () => { try { localStorage.removeItem(key); } catch (_) {} });
+      if (form) {
+        const sending = () => {
+          clearTimeout(timer);
+          try {
+            const v = isForm ? serializeForm(el) : el.value;
+            localStorage.setItem(key, JSON.stringify({ t: Date.now(), v }));
+          } catch (_) {}
+          setPending(el.dataset.autosave);
+        };
+        form.addEventListener("submit", sending);
+        form.addEventListener("autosave:submitting", sending);
+      }
     });
   });
 })();
