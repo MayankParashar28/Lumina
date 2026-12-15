@@ -1523,4 +1523,58 @@ router.get("/logout", (req, res, next) => {
   });
 });
 
+// 🤖 Connect an agent: access tokens for /mcp (routes/mcp.js).
+//
+// A token is shown once, in the response to the POST that made it, and never
+// stored in the session or a flash message: only its hash is kept.
+const agentTokens = require("../services/agentTokens");
+
+const mcpUrl = (req) =>
+  (process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get("host")}`).replace(/\/+$/, "") + "/mcp";
+
+async function renderAgents(req, res, extra = {}) {
+  const [tokens, actions] = await Promise.all([
+    agentTokens.listTokens(req.user._id),
+    agentTokens.recentActions(req.user._id),
+  ]);
+  res.set("Cache-Control", "no-store");
+  return res.render("agents", {
+    tokens,
+    actions,
+    mcpUrl: mcpUrl(req),
+    canPublish: !!req.user.isVerified,
+    newToken: null,
+    error: null,
+    ...extra,
+  });
+}
+
+router.get("/agents", asyncRoute(async (req, res) => {
+  if (!req.user || !req.user._id) return res.redirect("/user/signin");
+  return renderAgents(req, res);
+}));
+
+router.post("/agents", asyncRoute(async (req, res) => {
+  if (!req.user || !req.user._id) return res.redirect("/user/signin");
+  let scopes = req.body.scopes || [];
+  if (!Array.isArray(scopes)) scopes = [scopes];
+  // Publishing straight from an agent needs a verified email, like publishing does.
+  if (!req.user.isVerified) scopes = scopes.filter((s) => s !== "publish");
+  try {
+    const { token, doc } = await agentTokens.createToken(req.user._id, { name: req.body.name, scopes });
+    return renderAgents(req, res, { newToken: { token, name: doc.name, scopes: doc.scopes } });
+  } catch (err) {
+    if (err.status !== 400) throw err;
+    return renderAgents(req, res, { error: err.message });
+  }
+}));
+
+router.post("/agents/:id/revoke", asyncRoute(async (req, res) => {
+  if (!req.user || !req.user._id) return res.redirect("/user/signin");
+  if (!mongoose.isValidObjectId(req.params.id)) return res.redirect("/user/agents");
+  const done = await agentTokens.revokeToken(req.user._id, req.params.id);
+  req.flash(done ? "success" : "error", done ? "Token revoked. Agents using it can no longer reach your account." : "That token was already revoked.");
+  return res.redirect("/user/agents");
+}));
+
 module.exports = router;

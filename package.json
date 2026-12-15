@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@google/generative-ai": "^0.22.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@socket.io/redis-adapter": "^8.3.0",
     "axios": "^1.8.3",
     "bad-words": "^3.0.4",
@@ -52,7 +53,8 @@
     "rate-limit-redis": "^4.2.0",
     "socket.io": "^4.8.1",
     "svg-captcha": "^1.4.0",
-    "winston": "^3.19.0"
+    "winston": "^3.19.0",
+    "zod": "3.25.76"
   },
   "devDependencies": {
     "mongodb-memory-server": "^11.3.0",

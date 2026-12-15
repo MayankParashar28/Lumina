@@ -19,7 +19,7 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
 <script defer src="/javascript/code-blocks.js?v=1"></script>
 <script defer src="/javascript/follow.js?v=1"></script>
-<link rel="stylesheet" href="/css/reader.css?v=2">
+<link rel="stylesheet" href="/css/reader.css?v=3">
 <script defer src="/javascript/post-toc.js?v=2"></script>
 <% if (!locals.isPreview) { %>
 <script defer src="/javascript/read-tracker.js?v=1"></script>
@@ -222,6 +222,11 @@
                                             <%= blog.views %> Views
                                         </span>
                 </div>
+                <% if (blog.viaAgent) { %>
+                    <!-- Made through /mcp by an AI agent the author connected. -->
+                    <p class="agent-note"><i class="fa-solid fa-robot" aria-hidden="true"></i>
+                        Written with the help of an AI agent<%= blog.agentName ? ' (' + blog.agentName + ')' : '' %>.</p>
+                <% } %>
             </header>
 
             <!-- Hero Image -->
