@@ -16,7 +16,9 @@ const createDOMPurify = require('dompurify');
 // The two video players a post may frame, normalised to the one URL shape the
 // editor writes (public/javascript/editor-blocks.js). Anything else -- another
 // host, a javascript: URL, a YouTube URL with odd paths -- returns null.
-const YOUTUBE_EMBED = /^https:\/\/www\.youtube-nocookie\.com\/embed\/([A-Za-z0-9_-]{11})(?:\?[^"'<>\s]*)?$/;
+// youtube.com/embed links (what YouTube's own "Embed" button gives) are kept
+// too, and switched to the no-cookie player like every other YouTube embed.
+const YOUTUBE_EMBED = /^https:\/\/(?:www\.youtube-nocookie\.com|(?:www\.|m\.)?youtube\.com)\/embed\/([A-Za-z0-9_-]{11})(?:\?[^"'<>\s]*)?$/;
 const VIMEO_EMBED = /^https:\/\/player\.vimeo\.com\/video\/(\d{1,12})(?:\?[^"'<>\s]*)?$/;
 function embedSrc(src) {
     const value = String(src || '').trim();

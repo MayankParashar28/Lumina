@@ -72,7 +72,7 @@ test("only YouTube and Vimeo players may be framed, and only in their canonical 
   assert.equal(embedSrc("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1"), "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ");
   assert.equal(embedSrc("https://player.vimeo.com/video/76979871?h=abc123&autoplay=1"), "https://player.vimeo.com/video/76979871?h=abc123");
   for (const bad of [
-    "https://www.youtube.com/embed/dQw4w9WgXcQ", // the tracking domain: only nocookie is written
+    "https://www.youtube.com.evil.example/embed/dQw4w9WgXcQ",
     "https://www.youtube-nocookie.com/embed/short",
     "https://evil.example/embed/dQw4w9WgXcQ",
     "https://www.youtube-nocookie.com.evil.example/embed/dQw4w9WgXcQ",
@@ -82,6 +82,18 @@ test("only YouTube and Vimeo players may be framed, and only in their canonical 
     assert.equal(embedSrc(bad), null, bad);
     assert.doesNotMatch(sanitizePostBody(`<iframe src="${bad}"></iframe><p>x</p>`), /<iframe/i, bad);
   }
+});
+
+test("YouTube's own embed code is kept, switched to the no-cookie player", () => {
+  for (const src of [
+    "https://www.youtube.com/embed/dQw4w9WgXcQ",
+    "https://youtube.com/embed/dQw4w9WgXcQ?si=abc&start=10",
+    "https://m.youtube.com/embed/dQw4w9WgXcQ",
+  ]) {
+    assert.equal(embedSrc(src), "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", src);
+  }
+  const out = sanitizePostBody('<iframe class="ql-video" frameborder="0" allowfullscreen="true" src="https://www.youtube.com/embed/dQw4w9WgXcQ"></iframe><p>x</p>');
+  assert.match(out, /<iframe[^>]+src="https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ"/);
 });
 
 test("a framed player gets fixed, safe attributes whatever was submitted", () => {

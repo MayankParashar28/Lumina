@@ -4,8 +4,9 @@
 // (it fires `lumina:post-ready`). Short posts — fewer than three headings —
 // get nothing: a contents list with one entry is noise.
 //
-// Wide screens: a sticky panel in the left gutter with the current section
-// highlighted. Narrow screens: a collapsible "Contents" box above the body.
+// Laptop and wider: a sticky panel beside the story, in the left column of
+// the post's grid, with the current section highlighted. Tablets and phones:
+// a collapsible "Contents" box above the body.
 (function () {
   "use strict";
 
@@ -75,7 +76,15 @@
     const left = document.createElement("p");
     left.className = "post-toc__left";
     aside.append(title, makeList(), left);
-    document.body.appendChild(aside);
+    // In the post's own grid, so it sits beside the text and scrolls with it
+    // rather than floating over the page.
+    const grid = root.closest(".content-wrapper");
+    if (grid) {
+      grid.classList.add("has-toc");
+      grid.insertBefore(aside, grid.firstChild);
+    } else {
+      document.body.appendChild(aside);
+    }
 
     // Narrow: collapsible box above the body.
     const details = document.createElement("details");

@@ -46,8 +46,13 @@
             <button type="button" class="cover-chip cover-chip--ghost" data-action="searchGiphy">
               <i class="fas fa-film"></i> GIF
             </button>
+            <button type="button" class="cover-chip cover-chip--ghost" data-action="coverFromLink">
+              <i class="fas fa-link"></i> From a link
+            </button>
 
             <input type="hidden" id="aiCoverURL" name="aiCoverURL">
+            <!-- Set by editor-drafts.js once autosave has made a draft. -->
+            <input type="hidden" id="draftId" name="draftId">
           </div>
 
           <button type="button" id="removeCover" class="btn-remove-cover hidden" data-action="removeCoverImage">
@@ -428,13 +433,15 @@
       <%- include('./partials/script') %>
 
         <script src="https://cdn.quilljs.com/1.3.6/quill.js"></script>
-        <script src="/javascript/editor-blocks.js?v=1"></script>
+        <script src="/javascript/editor-blocks.js?v=2"></script>
         <script src="/javascript/editor-images.js?v=2"></script>
         <script src="/javascript/editor-bubble.js?v=1"></script>
         <script defer src="/javascript/editor-seo.js?v=1"></script>
                 <script defer src="/javascript/writing-core.js?v=1"></script>
                 <script defer src="/javascript/writer-tools.js?v=2"></script>
-                <script defer src="/javascript/editor-ai.js?v=1"></script>
+                <script defer src="/javascript/editor-ai.js?v=2"></script>
+        <script defer src="/javascript/editor-cover.js?v=1"></script>
+        <script defer src="/javascript/editor-drafts.js?v=1"></script>
         <script nonce="<%= cspNonce %>">
           // Initialize Quill editor
           var quill = new Quill('#editor', {
@@ -501,107 +508,9 @@
             elem.style.height = elem.scrollHeight + 'px';
           }
 
-          // Cover Image Preview
-          function previewCover(input) {
-            const preview = document.getElementById('coverPreview');
-            const removeBtn = document.getElementById('removeCover');
-            const controls = document.getElementById('coverControls');
-            const container = document.getElementById('coverContainer');
-
-            if (input.files && input.files[0]) {
-              const reader = new FileReader();
-              reader.onload = function (e) {
-                preview.src = e.target.result;
-                preview.classList.remove('hidden');
-                removeBtn.classList.remove('hidden');
-                controls.classList.add('hidden');
-                container.style.border = 'none';
-              }
-              reader.readAsDataURL(input.files[0]);
-            }
-          }
-
-          function removeCoverImage() {
-            const input = document.getElementById('coverImage');
-            const aiInput = document.getElementById('aiCoverURL');
-            const preview = document.getElementById('coverPreview');
-            const removeBtn = document.getElementById('removeCover');
-            const controls = document.getElementById('coverControls');
-            const container = document.getElementById('coverContainer');
-            const aiBtn = document.querySelector('[data-action="generateCoverWithAI"]');
-
-            input.value = '';
-            aiInput.value = '';
-            preview.src = '';
-            preview.classList.add('hidden');
-            removeBtn.classList.add('hidden');
-            controls.classList.remove('hidden'); // Show controls again
-            container.style.border = '2px dashed #eee'; // Restore border
-
-            if (aiBtn) {
-              aiBtn.disabled = false;
-            }
-          }
-
-          // AI cover: moved to /javascript/editor-ai.js
+          // Cover picking, uploading and the generator: /javascript/editor-cover.js
 
 
-          // GIPHY Search Logic
-          async function searchGiphy() {
-            const title = document.getElementById("title").value.trim();
-            if (!title) {
-              window.showToast("Please add a title first so we can find a matching GIF!");
-              return;
-            }
-
-            const btn = document.querySelector('button[data-action="searchGiphy"]');
-            const originalText = btn.innerHTML;
-            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Searching...';
-            btn.disabled = true;
-
-            const searchQuery = encodeURIComponent(title + " aesthetic");
-
-            try {
-              // Use our own backend proxy to hide the key and handle errors
-              const response = await fetch(`/blog/api/giphy?q=${searchQuery}`);
-              const data = await response.json();
-
-              if (!response.ok) {
-                throw new Error(data.error || "Failed to fetch GIF");
-              }
-
-              if (!data.data || data.data.length === 0) {
-                window.showToast("No GIFs found for this title.");
-                return;
-              }
-
-              // Pick a random one from top 10 for variety
-              const randomGif = data.data[Math.floor(Math.random() * data.data.length)];
-              const gifUrl = randomGif.images.original.url;
-
-              // Use existing preview logic
-              const preview = document.getElementById('coverPreview');
-              const removeBtn = document.getElementById('removeCover');
-              const controls = document.getElementById('coverControls');
-              const aiInput = document.getElementById('aiCoverURL');
-              const container = document.getElementById('coverContainer');
-
-              preview.src = gifUrl;
-              aiInput.value = gifUrl;
-
-              preview.classList.remove('hidden');
-              removeBtn.classList.remove('hidden');
-              controls.classList.add('hidden');
-              container.style.border = 'none';
-
-            } catch (error) {
-              console.error("GIPHY Error:", error);
-              window.showToast(error.message || "Failed to fetch GIF from GIPHY.");
-            } finally {
-              btn.innerHTML = originalText;
-              btn.disabled = false;
-            }
-          }
 
           // Initialize empty resize (Title only)
           window.addEventListener('load', () => {
@@ -723,6 +632,12 @@
 
           function submitFinal() {
             const form = document.getElementById('publishForm');
+            // A cover still uploading would be lost: wait for it.
+            if (window.LuminaCover && !window.LuminaCover.readyToSubmit()) { closeChecklist(); return; }
+            if (window.LuminaDraftAutosave) window.LuminaDraftAutosave.stop();
+            // form.submit() fires no submit event: tell the browser copy (app.js)
+            // that a save is on its way, so it is put back if the save fails.
+            form.dispatchEvent(new CustomEvent('autosave:submitting', { bubbles: true }));
             setAction(form, 'publish');
             const btn = document.getElementById('btn-confirm-publish');
             setSubmitting(btn, 'Publishing…');

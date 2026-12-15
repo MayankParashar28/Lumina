@@ -31,6 +31,45 @@ const { hybridSearch } = require("../services/ml/search");
 const { assessComment, logDecision } = require("../services/ml/moderation");
 const { bust: bustUnlocks } = require("../services/unlocks");
 const { isObjectIdParam, isSlugParam } = require("../utils/slug");
+const { buildSlug } = require("../utils/slug");
+const coverImages = require("../services/coverImages");
+
+// The editor keeps a copy of the post in localStorage until the server says
+// the post is safely stored. It used to drop that copy the moment Publish was
+// pressed, so a publish that failed lost the post. Now the copy goes only when
+// a response carries this cookie, naming the editor whose copy is done with.
+const SAVED_COOKIE = "lumina_saved";
+function markEditorSaved(res, key) {
+  res.cookie(SAVED_COOKIE, key, {
+    maxAge: 10 * 60 * 1000,
+    httpOnly: false, // read by public/javascript/app.js
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+  });
+}
+
+// The Cloudinary URL of an uploaded cover file.
+function uploadedCoverUrl(file) {
+  let url = file.path;
+  if (!url || !url.startsWith("http")) {
+    if (file.secure_url) url = file.secure_url;
+    else if (file.filename) url = cloudinary.url(file.filename, { secure: true });
+  }
+  return url;
+}
+
+// The cover to store for a cover field. Unchanged and already-ours links are
+// kept; anything else is copied to our Cloudinary or refused with a message
+// for the writer. Never hotlinked: an outside link can change or vanish, and
+// that is how a generator's "busy" notice got saved as a cover.
+async function resolveCoverUrl(raw, current) {
+  const url = String(raw || "").trim();
+  if (!url) return "";
+  if (current && url === current) return current;
+  if (coverImages.isOwnImage(url)) return url;
+  return coverImages.importImage(url);
+}
 
 const router = Router();
 
@@ -83,10 +122,15 @@ const { makeRateLimitStore } = require("../services/redis");
 const blogLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 5, // Limit each IP to 5 blogs per hour
-  message: "Too many blogs created from this IP, please try again after an hour",
   standardHeaders: true,
   legacyHeaders: false,
   store: makeRateLimitStore("rl:blog:"),
+  // Back to the editor with a message, not a plain-text page: the post is
+  // still in the editor's local copy, and autosave keeps it in Drafts.
+  handler: (req, res) => {
+    req.flash("error", "You've posted a lot in the last hour. Your post is kept in Drafts; publish it a little later.");
+    return res.redirect("/blog/add-new");
+  },
 });
 
 const commentLimiter = rateLimit({
@@ -183,22 +227,25 @@ router.get("/preview", (req, res) => {
 });
 
 // 📝 Create a Blog (GET Form)
+// One post per 10 minutes per writer (admins exempt). Drafts don't count.
+const PUBLISH_COOLDOWN = 10 * 60 * 1000;
 router.get("/add-new", async (req, res) => {
   try {
     if (!req.user) return res.redirect("/user/signin");
 
-    // Check cooldown for adding blogs
-    const BLOG_COOLDOWN = 30 * 60 * 1000; // 30 minutes
-    const lastBlog = await Blog.findOne({ createdBy: req.user._id })
+    // The publish cooldown lives on POST /. Writing and saving drafts are
+    // never limited, so the editor always opens: this used to bounce the
+    // writer to the home page, which is also where a publish that hit the
+    // cooldown ended up, taking the post with it. Say when they can publish.
+    const lastPost = await Blog.findOne({ createdBy: req.user._id, status: { $ne: "draft" } })
       .sort({ createdAt: -1 })
       .select("createdAt");
-
-    if (lastBlog && req.user.role !== "ADMIN") {
-      const timeSinceLastBlog = new Date() - new Date(lastBlog.createdAt);
-      if (timeSinceLastBlog < BLOG_COOLDOWN) {
-        const remainingMinutes = Math.ceil((BLOG_COOLDOWN - timeSinceLastBlog) / 60000);
-        req.flash("error", `Please wait ${remainingMinutes} minutes before posting another blog.`);
-        return res.redirect("/");
+    if (lastPost && req.user.role !== "ADMIN") {
+      const wait = PUBLISH_COOLDOWN - (Date.now() - new Date(lastPost.createdAt).getTime());
+      if (wait > 0 && !(res.locals.error_msg && res.locals.error_msg.length)) {
+        res.locals.error_msg = [
+          `You can publish again in ${Math.ceil(wait / 60000)} min. Keep writing; drafts save any time.`,
+        ];
       }
     }
 
@@ -1285,39 +1332,16 @@ router.post("/edit/:id", upload.single("coverImage"), async (req, res) => {
       blog.tags = cleanTags(tags.split(","), { vocabulary: (await getTaxonomy()).tags });
     }
 
-    // Update Cover Image if new one uploaded or AI URL provided
-    // Update Cover Image if new one uploaded or AI URL provided
+    // Update the cover if a new file was uploaded or a different link given.
     if (req.file) {
-      let finalUrl = req.file.path;
-      // Fix for strange relative paths
-      if (!finalUrl || !finalUrl.startsWith('http')) {
-        if (req.file.secure_url) {
-          finalUrl = req.file.secure_url;
-        } else if (req.file.filename) {
-          finalUrl = cloudinary.url(req.file.filename, { secure: true });
-        }
-      }
-      blog.coverImageURL = finalUrl;
+      blog.coverImageURL = uploadedCoverUrl(req.file);
     } else if (req.body.aiCoverURL) {
-      // 🔒 Fixed: Validate URL to prevent SSRF attacks
       try {
-        const parsedUrl = new URL(req.body.aiCoverURL);
-        const allowedHosts = ['pollinations.ai', 'picsum.photos', 'images.unsplash.com', 'res.cloudinary.com'];
-        const isAllowed = allowedHosts.some(host => parsedUrl.hostname === host || parsedUrl.hostname.endsWith('.' + host));
-        if (!isAllowed) {
-          req.flash("error", "Invalid cover image source URL.");
-          return res.redirect(`/blog/edit/${req.params.id}`);
-        }
-        logger.info("⬆️ Uploading generated AI Image to Cloudinary (Edit)...");
-        const result = await cloudinary.uploader.upload(req.body.aiCoverURL, { folder: "lumina_uploads" });
-        blog.coverImageURL = result.secure_url;
+        blog.coverImageURL = await resolveCoverUrl(req.body.aiCoverURL, blog.coverImageURL);
       } catch (err) {
-        if (err.code === 'ERR_INVALID_URL') {
-          req.flash("error", "Invalid cover image URL format.");
-          return res.redirect(`/blog/edit/${req.params.id}`);
-        }
-        console.error("❌ Failed to save AI Image to Cloudinary. Falling back to hotlink.", err);
-        blog.coverImageURL = req.body.aiCoverURL;
+        if (!err.publicMessage) throw err;
+        req.flash("error", `Cover image: ${err.publicMessage}`);
+        return res.redirect(`/blog/edit/${req.params.id}`);
       }
     }
 
@@ -1362,6 +1386,7 @@ router.post("/edit/:id", upload.single("coverImage"), async (req, res) => {
 
     // Save initial blog immediately
     await blog.save();
+    markEditorSaved(res, `edit-blog-${blog._id}`);
 
     // Version history: what was just saved. Not awaited — history must never
     // hold up or fail a save.
@@ -1542,42 +1567,158 @@ router.post("/editor-video", requireUploader, acceptEditorVideo, async (req, res
   return res.json(videoUrls(req.file.path));
 });
 
+// 🖼️ Pictures from elsewhere, and generated covers. Both end up on our
+// Cloudinary before the editor shows them, so what the writer sees while
+// writing is exactly what gets published (services/coverImages.js).
+const perUser = (prefix, windowMs, max, message) =>
+  rateLimit({
+    windowMs,
+    max,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => String(req.user ? req.user._id : req.ip),
+    validate: false,
+    store: makeRateLimitStore(prefix),
+    handler: (req, res) => res.status(429).json({ error: message }),
+  });
+
+const importLimiter = perUser("rl:img-import:", 60 * 60 * 1000, 40,
+  "You've copied a lot of images this hour. Upload the file instead, or try again later.");
+const coverGenLimiter = perUser("rl:cover-gen:", 60 * 60 * 1000, 15,
+  "That's the limit for generated covers this hour. Upload a picture, or try again later.");
+const autosaveLimiter = perUser("rl:autosave:", 60 * 60 * 1000, 240,
+  "Autosave is paused for a bit. Your text is still kept in this browser.");
+
+const coverFailure = (res, err) => {
+  if (!err.publicMessage) {
+    logger.error("Cover image error:", err);
+    return res.status(500).json({ error: "Something went wrong with that image. Try again." });
+  }
+  if (err.retryAfter) res.set("Retry-After", String(err.retryAfter));
+  return res.status(err.status || 400).json({ error: err.publicMessage, retryAfter: err.retryAfter });
+};
+
+// { url } -> { url } on our Cloudinary. Covers from a link or GIF search, and
+// "Image from link" inside a post.
+router.post("/import-image", requireUploader, importLimiter, async (req, res) => {
+  try {
+    const url = await coverImages.importImage(req.body && req.body.url);
+    return res.json({ url });
+  } catch (err) {
+    return coverFailure(res, err);
+  }
+});
+
+// { title, tone } -> { url } of a generated cover, already stored. When the
+// generator is busy this is a 503 with retryAfter, never a placeholder image.
+router.post("/cover/generate", requireUploader, coverGenLimiter, async (req, res) => {
+  try {
+    const { title, tone } = req.body || {};
+    const url = await coverImages.generateCover({ title, tone });
+    return res.json({ url });
+  } catch (err) {
+    return coverFailure(res, err);
+  }
+});
+
+// 💾 Server autosave for a post that doesn't exist yet. The editor sends the
+// form every so often; the first call makes a draft, later ones update it
+// (the editor keeps the id in a hidden draftId field, which Publish sends too,
+// so publishing turns this draft into the post). Existing posts autosave
+// through version history instead (routes/revisions + revisions.js).
+const AUTOSAVE_LIMITS = { title: 300, body: 500000, metaDescription: 500, tags: 500, category: 80 };
+
+router.post("/autosave-draft", requireUploader, autosaveLimiter, async (req, res) => {
+  try {
+    const data = req.body || {};
+    const text = (k) => (typeof data[k] === "string" ? data[k].slice(0, AUTOSAVE_LIMITS[k]) : "");
+    const title = text("title").trim();
+    const body = sanitizePostBody(text("body")).trim();
+    const plain = body.replace(/<[^>]*>/g, "").trim();
+    if (!title && !plain) return res.status(400).json({ error: "Nothing to save yet." });
+
+    let draft = null;
+    if (data.draftId) {
+      if (!isObjectIdParam(String(data.draftId))) return res.status(404).json({ error: "Draft not found." });
+      draft = await Blog.findOne({ _id: data.draftId, createdBy: req.user._id });
+      // Published (or deleted) since: the editor should start a new draft.
+      if (!draft || draft.status !== "draft") return res.status(404).json({ error: "Draft not found." });
+    }
+
+    const fields = {
+      title: title || "Untitled draft",
+      body: body || "<p></p>",
+      category: text("category") || undefined,
+      metaDescription: text("metaDescription"),
+      tags: text("tags")
+        ? cleanTags(text("tags").split(","), { vocabulary: (await getTaxonomy()).tags })
+        : [],
+    };
+    // Only a cover that is already ours is kept here; anything else is
+    // imported when the post is saved or published.
+    const cover = typeof data.aiCoverURL === "string" ? data.aiCoverURL.trim() : "";
+    if (!cover || coverImages.isOwnImage(cover)) fields.coverImageURL = cover;
+
+    if (draft) {
+      Object.assign(draft, fields);
+      await draft.save();
+    } else {
+      draft = await Blog.create({ ...fields, createdBy: req.user._id, status: "draft", embedding: [] });
+      bustUnlocks(req.user._id);
+    }
+    return res.json({ id: String(draft._id), savedAt: new Date().toISOString() });
+  } catch (err) {
+    logger.error("Autosave draft failed:", err);
+    return res.status(500).json({ error: "Couldn't save to your drafts just now. Your text is still kept in this browser." });
+  }
+});
+
 // 📝 Create a Blog
 router.post("/", blogLimiter, upload.single("coverImage"), async (req, res) => {
-  const BLOG_COOLDOWN = 10 * 60 * 1000; // 10 minutes in milliseconds
+  // Every way this can fail sends the writer back to the editor with a
+  // message. Their text is safe: the editor keeps its local copy until a
+  // response says the post was stored (markEditorSaved), and the server copy
+  // made by autosave (POST /blog/autosave-draft) is updated in place below.
+  const backToEditor = (message) => {
+    req.flash("error", message);
+    return res.redirect("/blog/add-new");
+  };
   try {
-    // 🔒 Fixed: Auth check FIRST before any AI/processing happens
+    // 🔒 Auth check FIRST before any AI/processing happens
     if (!req.user) {
       return res.status(401).send("Unauthorized: Please log in first.");
     }
 
-    const { title, body, category, tags, useAI, aiCoverURL, metaDescription } = req.body;
+    const { title, body, category, tags, aiCoverURL, metaDescription } = req.body;
+    const isDraft = req.body.action === "draft";
+
+    // The server copy autosave has been keeping, if there is one. Publishing
+    // or saving turns that draft into the post instead of making a second one.
+    let draft = null;
+    if (req.body.draftId && isObjectIdParam(String(req.body.draftId))) {
+      draft = await Blog.findOne({ _id: req.body.draftId, createdBy: req.user._id, status: "draft" });
+    }
 
     // 🛡️ Moderation Check (after auth to prevent free AI abuse)
     // We combine Title + Body + Tags to check the full context
     const fullContent = `${title} ${body} ${tags}`;
     const moderation = await moderateContent(fullContent, { userId: req.user._id, ip: req.ip });
     if (!moderation.safe) {
-      return res.status(400).send(`Content Rejected: ${moderation.reason}`);
+      return backToEditor(`This can't be posted as it is: ${moderation.reason}. Edit it and try again.`);
     }
 
-    // ✅ Check last blog post time of this user
-    const lastBlog = await Blog.findOne({ createdBy: req.user._id })
-      .sort({ createdAt: -1 }) // Get the latest blog
-      .select("createdAt");
-
-    // Cooldown applies only to publishing/scheduling — saving drafts is unlimited.
-    if (lastBlog && req.user.role !== "ADMIN" && req.body.action !== "draft") {
-      const timeSinceLastBlog = new Date() - new Date(lastBlog.createdAt);
-      if (timeSinceLastBlog < BLOG_COOLDOWN) {
-        const remainingTime = Math.ceil((BLOG_COOLDOWN - timeSinceLastBlog) / 60000); // Convert to minutes
-        // Keep them on the editor (work preserved) and suggest saving a draft.
-        req.flash("error", `You can publish again in ${remainingTime} min. Save this as a draft for now.`);
-        return res.redirect("/blog/add-new");
+    // Cooldown applies only to publishing/scheduling, and only published or
+    // scheduled posts count: saving drafts is unlimited.
+    if (req.user.role !== "ADMIN" && !isDraft) {
+      const lastPost = await Blog.findOne({ createdBy: req.user._id, status: { $ne: "draft" } })
+        .sort({ createdAt: -1 })
+        .select("createdAt");
+      const wait = lastPost ? PUBLISH_COOLDOWN - (Date.now() - new Date(lastPost.createdAt).getTime()) : 0;
+      if (wait > 0) {
+        return backToEditor(`You can publish again in ${Math.ceil(wait / 60000)} min. Save this as a draft for now.`);
       }
     }
 
-    const isDraft = req.body.action === "draft";
     const tagArray = tags
       ? cleanTags(tags.split(","), { vocabulary: (await getTaxonomy()).tags })
       : [];
@@ -1589,96 +1730,71 @@ router.post("/", blogLimiter, upload.single("coverImage"), async (req, res) => {
     // can save unfinished work. Cover/category/tags/length are only enforced when
     // actually publishing or scheduling.
     if (isDraft) {
-      if (!title || !title.trim()) {
-        req.flash("error", "Give your draft a title before saving.");
-        return res.redirect("/blog/add-new");
-      }
+      if (!title || !title.trim()) return backToEditor("Give your draft a title before saving.");
       if (!finalBody) finalBody = "<p></p>"; // body is required by the schema
     } else {
-      // On any failure, send the writer back to the editor with a clear message
-      // instead of a dead-end error page (their draft is preserved via autosave).
-      if (!title || !category) {
-        req.flash("error", "Add a title and pick a category before publishing.");
-        return res.redirect("/blog/add-new");
-      }
-      if (tagArray.length === 0) {
-        req.flash("error", "Add at least one tag so readers can find your story.");
-        return res.redirect("/blog/add-new");
-      }
-      if (!req.file && !aiCoverURL) {
-        req.flash("error", "Add a cover image before publishing.");
-        return res.redirect("/blog/add-new");
-      }
-      if (!finalBody || finalBody.trim().length === 0) {
-        req.flash("error", "Your story needs some content before publishing.");
-        return res.redirect("/blog/add-new");
-      }
+      if (!title || !category) return backToEditor("Add a title and pick a category before publishing.");
+      if (tagArray.length === 0) return backToEditor("Add at least one tag so readers can find your story.");
+      if (!req.file && !aiCoverURL) return backToEditor("Add a cover image before publishing.");
+      if (!finalBody) return backToEditor("Your story needs some content before publishing.");
 
       // Validation: 50 Word Minimum
       const textBody = finalBody.replace(/<[^>]*>/g, '').trim();
       const wordCount = textBody.split(/\s+/).filter(word => word.length > 0).length;
-
       if (wordCount < 50) {
-        req.flash("error", `Story too short! Please write at least 50 words (currently ${wordCount}).`);
-        return res.redirect("/blog/add-new"); // Redirect back to editor
+        return backToEditor(`Story too short! Please write at least 50 words (currently ${wordCount}).`);
       }
     }
 
-    // ✅ Save Blog in Database (Initially without embedding)
     // 🗓️ Scheduling: a future publishAt (on a publish action) schedules the post.
     let scheduledAt = null;
-    if (req.body.action !== "draft" && req.body.publishAt) {
+    if (!isDraft && req.body.publishAt) {
       const when = new Date(req.body.publishAt);
       if (!isNaN(when) && when.getTime() > Date.now()) scheduledAt = when;
     }
-    const blogStatus = req.body.action === "draft"
-      ? "draft"
-      : (scheduledAt ? "scheduled" : "published");
+    const blogStatus = isDraft ? "draft" : (scheduledAt ? "scheduled" : "published");
 
     let finalCoverImageURL = "";
     if (req.file) {
-      finalCoverImageURL = req.file.path;
-      if (!finalCoverImageURL || !finalCoverImageURL.startsWith('http')) {
-        if (req.file.secure_url) {
-          finalCoverImageURL = req.file.secure_url;
-        } else if (req.file.filename) {
-          finalCoverImageURL = cloudinary.url(req.file.filename, { secure: true });
-        }
-      }
+      finalCoverImageURL = uploadedCoverUrl(req.file);
     } else if (aiCoverURL) {
-      // 🔒 Fixed: Validate URL to prevent SSRF attacks
       try {
-        const parsedUrl = new URL(aiCoverURL);
-        const allowedHosts = ['pollinations.ai', 'picsum.photos', 'images.unsplash.com', 'res.cloudinary.com'];
-        const isAllowed = allowedHosts.some(host => parsedUrl.hostname === host || parsedUrl.hostname.endsWith('.' + host));
-        if (!isAllowed) {
-          return res.status(400).send("Invalid cover image source URL.");
-        }
-        logger.info("⬆️ Uploading generated AI Image to Cloudinary...");
-        const result = await cloudinary.uploader.upload(aiCoverURL, { folder: "lumina_uploads" });
-        finalCoverImageURL = result.secure_url;
+        finalCoverImageURL = await resolveCoverUrl(aiCoverURL, draft && draft.coverImageURL);
       } catch (err) {
-        if (err.code === 'ERR_INVALID_URL') {
-          return res.status(400).send("Invalid cover image URL format.");
-        }
-        console.error("❌ Failed to save AI Image to Cloudinary. Falling back to hotlink.", err);
-        finalCoverImageURL = aiCoverURL;
+        if (!err.publicMessage) throw err;
+        return backToEditor(`Cover image: ${err.publicMessage}`);
       }
     }
 
-    const blog = await Blog.create({
+    const fields = {
       title,
       body: finalBody,
       category,
       tags: tagArray,
-      createdBy: req.user._id,
       coverImageURL: finalCoverImageURL,
-      createdAt: new Date(),
-      embedding: [], // Will be populated in background
       status: blogStatus,
       publishAt: scheduledAt,
       metaDescription: metaDescription || "",
-    });
+    };
+    let blog;
+    if (draft) {
+      Object.assign(draft, fields);
+      // Never public until now, so its address can follow the final title,
+      // and it goes to the top of the feed like any new post.
+      if (!isDraft) {
+        draft.slug = buildSlug(title, draft._id);
+        draft.createdAt = new Date();
+      }
+      blog = await draft.save();
+    } else {
+      blog = await Blog.create({
+        ...fields,
+        createdBy: req.user._id,
+        createdAt: new Date(),
+        embedding: [], // Will be populated in background
+      });
+    }
+    markEditorSaved(res, "new-blog");
 
     // A new post changes the landing feed — drop the cached landing page.
     // Both keys: the post is reachable at its slug and at its ObjectId.
@@ -1709,8 +1825,7 @@ router.post("/", blogLimiter, upload.single("coverImage"), async (req, res) => {
 
   } catch (error) {
     logger.error("❌ Error creating blog:", error);
-    req.flash("error", "Failed to post your story. Please try again.");
-    return res.redirect("/blog/add-new");
+    return backToEditor("We couldn't post your story just now. Your text is still here; try again in a moment.");
   }
 });
 

@@ -438,6 +438,52 @@
     });
   }
 
+  // Pictures from other sites are copied to our storage first (the server
+  // asks Cloudinary to fetch them), so a post never depends on someone else's
+  // server staying up or allowing hotlinks.
+  function postJson(url, data) {
+    return fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Accept: "application/json", "x-csrf-token": csrfToken() },
+      body: JSON.stringify(data)
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (body) {
+        if (!res.ok) {
+          var err = new Error(body.error || (res.status === 401
+            ? "Your session ended. Sign in again in another tab, then retry."
+            : "That didn't work (HTTP " + res.status + "). Try again."));
+          err.status = res.status;
+          err.retryAfter = body.retryAfter;
+          throw err;
+        }
+        return body;
+      });
+    }, function () {
+      throw new Error("Couldn't reach Lumina. Check your connection and try again.");
+    });
+  }
+
+  function isOwnImage(src) {
+    return /^https:\/\/res\.cloudinary\.com\/[\w-]+\/image\/upload\//.test(String(src || ""));
+  }
+
+  function importImage(url) {
+    if (isOwnImage(url)) return Promise.resolve(url);
+    return postJson("/blog/import-image", { url: url }).then(function (d) { return d.url; });
+  }
+
+  function insertImageFromLink(quill, url, at, alt) {
+    var index = at != null ? at : cursorIndex(quill);
+    var id = startPlaceholder(quill, index, "Copying image…");
+    return importImage(url).then(function (src) {
+      settle(quill, id, "lx-figure", { src: src, alt: alt || "", caption: "", size: "normal" });
+    }, function (err) {
+      settle(quill, id, null);
+      toast(err.message, "error");
+    });
+  }
+
   function insertBlock(quill, name, value, at) {
     var index = at != null ? at : cursorIndex(quill);
     quill.insertEmbed(index, name, value, "user");
@@ -636,6 +682,69 @@
       ]
     });
     focusCell(0, 0);
+  }
+
+  // ── link dialog ────────────────────────────────────────────────────────────
+  // Asks for one link and hands it to opts.submit, which returns a promise.
+  // The dialog stays open, with the error under the field, until it resolves.
+  function askForLink(opts) {
+    var input = el("input", { type: "url", id: "lx-link-url", placeholder: opts.placeholder || "https://", autocomplete: "off" });
+    var status = el("p", { className: "lx-hint", "aria-live": "polite", text: opts.hint || "" });
+    var busy = false;
+    var close;
+    var go = function () {
+      if (busy) return false;
+      var value = input.value.trim();
+      if (!/^https?:\/\//i.test(value)) {
+        status.textContent = "Paste the full link, starting with https://.";
+        status.classList.add("lx-error");
+        input.focus();
+        return false;
+      }
+      busy = true;
+      status.classList.remove("lx-error");
+      status.textContent = opts.working || "Working…";
+      input.disabled = true;
+      Promise.resolve(opts.submit(value)).then(function () {
+        close();
+      }, function (err) {
+        busy = false;
+        input.disabled = false;
+        status.textContent = err.message;
+        status.classList.add("lx-error");
+        input.focus();
+      });
+      return false;
+    };
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); go(); }
+    });
+    close = openModal({
+      quill: opts.quill,
+      title: opts.title,
+      body: el("div", { className: "lx-modal-body" }, [
+        el("label", { for: "lx-link-url", className: "lx-label", text: opts.label || "Link" }), input, status
+      ]),
+      actions: [{ label: "Cancel" }, { label: opts.action || "Add", primary: true, onClick: go }]
+    });
+    return close;
+  }
+
+  function openImageLinkDialog(quill, at) {
+    askForLink({
+      quill: quill,
+      title: "Add an image from a link",
+      label: "Image link",
+      placeholder: "https://upload.wikimedia.org/…/photo.jpg",
+      hint: "Paste a link to the picture itself. It's copied to Lumina, so it keeps working.",
+      working: "Copying the image…",
+      action: "Add image",
+      submit: function (url) {
+        return importImage(url).then(function (src) {
+          insertBlock(quill, "lx-figure", { src: src, alt: "", caption: "", size: "normal" }, at);
+        });
+      }
+    });
   }
 
   // ── embed link dialog ──────────────────────────────────────────────────────
@@ -842,6 +951,7 @@
     { label: "Quote", hint: "Pull out a quote", icon: "fa-quote-left", words: "quote blockquote", run: lineFormat({ blockquote: true }) },
     { label: "Code block", hint: "Monospaced, highlighted", icon: "fa-code", words: "code snippet pre", run: lineFormat({ "code-block": true }) },
     { label: "Image", hint: "Upload one or more", icon: "fa-image", words: "image photo picture upload", run: function (q, at) { pickFiles(IMAGE_TYPES.join(","), true, function (f) { insertImages(q, f, at); }); } },
+    { label: "Image from link", hint: "Copy a picture from another site", icon: "fa-link", words: "image link url web paste copy wikimedia", run: function (q, at) { openImageLinkDialog(q, at); } },
     { label: "Gallery", hint: "2–12 images in a grid", icon: "fa-images", words: "gallery grid images photos", run: function (q, at) { pickFiles(IMAGE_TYPES.join(","), true, function (f) { insertGallery(q, f, at); }); } },
     { label: "Video", hint: "Upload MP4, WebM or MOV (50MB)", icon: "fa-film", words: "video upload mp4 mov movie clip", run: function (q, at) { pickFiles(VIDEO_TYPES.join(","), false, function (f) { insertVideo(q, f[0], at); }); } },
     { label: "YouTube or Vimeo", hint: "Embed by link", icon: "fa-play", words: "youtube vimeo embed video link", run: function (q, at) { openEmbedDialog(q, at); } },
@@ -1062,6 +1172,43 @@
       if (!data.rows.length || (data.rows.length === 1 && data.rows[0].join("") === "")) return delta;
       return new Delta().insert({ "lx-table": data });
     });
+
+    // A pasted YouTube or Vimeo player (<iframe src=".../embed/...">), from a
+    // site's "Embed" code or another post, becomes a video block. Anything
+    // else in an iframe can't be published, so it is left out here rather than
+    // shown in the editor and silently dropped at Publish.
+    quill.clipboard.addMatcher("IFRAME", function (node) {
+      var v = parseVideoUrl(node.getAttribute("src") || "");
+      if (!v) {
+        if (userPasting()) toast("Only YouTube and Vimeo players can be embedded, so that embed was left out.", "info");
+        return new Delta();
+      }
+      v.caption = "";
+      return new Delta().insert({ "lx-embed": v });
+    });
+
+    // Pictures pasted from another site are copied to Lumina in the
+    // background, with an "uploading" placeholder meanwhile. Only on a real
+    // paste: posts being loaded into the editor are left as they are.
+    var pastedAt = 0;
+    quill.root.addEventListener("paste", function () { pastedAt = Date.now(); }, true);
+    function userPasting() { return Date.now() - pastedAt < 1500; }
+    quill.clipboard.addMatcher("IMG", function (node, delta) {
+      var src = node.getAttribute("src") || "";
+      if (!userPasting() || !/^https?:\/\//i.test(src) || isOwnImage(src)) return delta;
+      var id = "u" + Date.now().toString(36) + (uploadSeq++);
+      var alt = node.getAttribute("alt") || "";
+      pending++;
+      setTimeout(function () {
+        importImage(src).then(function (url) {
+          settle(quill, id, "lx-figure", { src: url, alt: alt, caption: "", size: "normal" });
+        }, function (err) {
+          settle(quill, id, null);
+          toast("A pasted image couldn't be copied: " + err.message, "error");
+        });
+      }, 0);
+      return new Delta().insert({ "lx-uploading": { id: id, label: "Copying image…" } });
+    });
   }
 
   // ── toolbar ────────────────────────────────────────────────────────────────
@@ -1146,6 +1293,10 @@
     insertGallery: insertGallery,
     insertVideo: insertVideo,
     parseVideoUrl: parseVideoUrl,
+    importImage: importImage,
+    isOwnImage: isOwnImage,
+    askForLink: askForLink,
+    postJson: postJson,
     pendingUploads: function () { return pending; }
   };
 })();

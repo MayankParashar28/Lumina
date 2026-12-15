@@ -546,3 +546,39 @@
 
 .lx-icon-btn:hover:not(:disabled) { background: #fee2e2; color: #b91c1c; }
 .lx-icon-btn:disabled { opacity: 0.3; cursor: default; }
+
+/* A YouTube player pasted as plain embed code (iframe.ql-video), in posts
+   saved before it became a video block. */
+iframe.ql-video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 8px;
+  margin: 1.5rem 0;
+}
+
+/* The line under the editor's cover: uploading, copying, or what went wrong. */
+.cover-status {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+  color: #4b5563;
+}
+.cover-status.is-working::before {
+  content: "";
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 0.45em;
+  vertical-align: -0.1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: lx-cover-spin 0.8s linear infinite;
+}
+.cover-status.is-error { color: #b91c1c; }
+@keyframes lx-cover-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .cover-status.is-working::before { animation: none; }
+}
