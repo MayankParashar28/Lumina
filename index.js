@@ -270,6 +270,7 @@ const PUBLIC_STATIC_PATHS = new Set([
   "/privacy",
   "/terms",
 ]);
+const AUTH_FORM_RE = /^\/user\/(signin|signup|forgot-password|reset-password)(\/|$)/;
 app.use((req, res, next) => {
   // No query string, deliberately.
   //
@@ -288,7 +289,27 @@ app.use((req, res, next) => {
   if (req.method === "GET" && !req.user && !hasQuery &&
       (req.path === "/" || PUBLIC_BLOG_RE.test(req.path) || PUBLIC_STATIC_PATHS.has(req.path))) {
     req.publicCache = true;
-    res.set("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
+    // Browsers: keep a copy, but ask the server before every reuse.
+    //
+    // This used to be `public, s-maxage=60, stale-while-revalidate=300`, aimed
+    // at a CDN. Browsers ignore s-maxage, but Safari and Firefox do honour
+    // stale-while-revalidate: they showed their stored copy of the signed-out
+    // page at once and fetched the fresh one in the background. Signing in
+    // redirects to "/", so the reader landed on the page they had just left,
+    // still saying "Sign In" -- and only after clicking it again (which
+    // bounces straight back to "/", fresh this time) did they look signed in.
+    // `no-cache` makes the browser revalidate with the ETag instead: a 304
+    // when nothing changed, the signed-in page when it did.
+    res.set("Cache-Control", "public, no-cache");
+    // An edge cache in front of the app (Cloudflare reads this header and
+    // does not pass it on to the browser) may still keep the page briefly.
+    res.set("CDN-Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+  } else if (req.method === "GET" && !req.user && AUTH_FORM_RE.test(req.path)) {
+    // The sign-in and sign-up forms carry a CSRF token bound to this visitor's
+    // session. A copy restored from the browser cache (back button, a
+    // reopened tab) holds a token for a session that may be gone, and the
+    // submit then fails with "Session expired". Always fetch them fresh.
+    res.set("Cache-Control", "no-store");
   } else if (req.method === "GET" && req.user) {
     // Say out loud that a signed-in response is nobody else's.
     //

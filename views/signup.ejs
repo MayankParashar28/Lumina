@@ -77,6 +77,26 @@
         <%- include('./partials/footer') %>
 
             <script nonce="<%= cspNonce %>">
+                // One submit per click. Signing in can take a second or two on a
+                // cold server; without feedback the button looks dead and gets
+                // pressed again. Re-enabled if the page is shown again later.
+                (function () {
+                    const form = document.getElementById("submit-button").form;
+                    const btn = document.getElementById("submit-button");
+                    const label = btn.textContent.trim();
+                    form.addEventListener("submit", function (e) {
+                        if (btn.disabled) { e.preventDefault(); return; }
+                        btn.disabled = true;
+                        btn.setAttribute("aria-busy", "true");
+                        btn.textContent = "Creating your account…";
+                    });
+                    window.addEventListener("pageshow", function () {
+                        btn.disabled = false;
+                        btn.removeAttribute("aria-busy");
+                        btn.textContent = label;
+                    });
+                })();
+
                 // Ripple Effect
                 document.getElementById("submit-button").addEventListener("click", function (e) {
                     const button = this;
