@@ -1,0 +1,171 @@
+// 🤖 Lumina's MCP server: POST /mcp (Streamable HTTP, stateless).
+//
+// An AI agent (Claude, Cursor, any MCP client) connects with a token the writer
+// made on /user/agents, sent as "Authorization: Bearer lum_...". Each request
+// builds a small server holding only the tools that token's scopes allow, so
+// an agent never even sees a tool it can't use.
+//
+// Mounted in index.js above the session/CSRF layers, like /api: the bearer
+// token is the only credential, and no cookie is read or set.
+const express = require("express");
+const rateLimit = require("express-rate-limit");
+const { z } = require("zod");
+const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");
+const { StreamableHTTPServerTransport } = require("@modelcontextprotocol/sdk/server/streamableHttp.js");
+const agentTokens = require("../services/agentTokens");
+const posts = require("../services/agentPosts");
+const logger = require("../services/logger");
+const { makeRateLimitStore } = require("../services/redis");
+const { version } = require("../package.json");
+
+const router = express.Router();
+
+const INSTRUCTIONS = `Lumina is a blogging site. These tools act for one writer, the owner of the token.
+Write posts as drafts with create_draft (Markdown is fine), then improve them with update_draft.
+Add pictures with add_image_from_url (it copies them to Lumina) and a cover with coverImageUrl or generate_cover.
+To publish, a draft needs a title, a category, at least one tag, a cover and ${50}+ words.
+If publish_draft isn't listed, this token can't publish: tell the writer the draft is ready at its editUrl.
+Lumina allows one post every 10 minutes. Published posts show that an AI agent was involved.`;
+
+// ── auth ────────────────────────────────────────────────────────────────────
+
+async function requireToken(req, res, next) {
+  const auth = await agentTokens.authenticate(req.get("authorization"));
+  if (!auth) {
+    res.set("WWW-Authenticate", 'Bearer realm="lumina", error="invalid_token"');
+    return res.status(401).json({
+      jsonrpc: "2.0",
+      error: { code: -32001, message: "A valid Lumina agent token is required. Make one at /user/agents." },
+      id: null,
+    });
+  }
+  req.agent = auth;
+  return next();
+}
+
+// Per token: enough for an agent working through a long post, not for a flood.
+const tokenLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: false,
+  keyGenerator: (req) => String(req.agent.token._id),
+  store: makeRateLimitStore("rl:mcp:"),
+  handler: (req, res) =>
+    res.status(429).json({ jsonrpc: "2.0", error: { code: -32002, message: "Too many requests. Slow down and try again in a minute." }, id: null }),
+});
+
+// ── tools ───────────────────────────────────────────────────────────────────
+
+const json = (data) => ({ content: [{ type: "text", text: JSON.stringify(data, null, 2) }] });
+const failure = (message) => ({ isError: true, content: [{ type: "text", text: message }] });
+
+function buildServer({ user, token }) {
+  const server = new McpServer({ name: "lumina", version }, { instructions: INSTRUCTIONS });
+  const agent = { name: token.name };
+
+  // Runs a tool, records it for the writer, and turns AgentError into a
+  // message the agent can act on.
+  const tool = (name, scope, description, shape, run, describe) => {
+    if (!token.can(scope)) return;
+    server.registerTool(name, { description, inputSchema: shape }, async (args) => {
+      try {
+        const out = await run(args || {});
+        if (scope !== "read") {
+          agentTokens.recordAction({
+            user: user._id, token: token._id, tool: name,
+            detail: describe ? describe(args, out) : "",
+            blog: out && (out.id || (out.draft && out.draft.id)) || null,
+          });
+        }
+        return json(out);
+      } catch (err) {
+        const known = err instanceof posts.AgentError;
+        if (!known) logger.error(`MCP tool ${name} failed:`, err);
+        if (scope !== "read") {
+          agentTokens.recordAction({ user: user._id, token: token._id, tool: name, ok: false, detail: known ? err.message : "error" });
+        }
+        return failure(known ? err.message : "Something went wrong on Lumina's side. Try again in a moment.");
+      }
+    });
+  };
+
+  const id = z.string().describe("The post or draft id");
+  const content = z.string().describe("The post body. Markdown by default.");
+  const format = z.enum(["markdown", "html"]).optional().describe("How content is written (default markdown)");
+  const category = z.string().optional().describe(`One of: ${posts.CATEGORIES.join(", ")}`);
+  const tags = z.array(z.string()).max(8).optional().describe("Up to 8 tags, e.g. [\"travel\", \"photography\"]");
+  const cover = z.string().url().optional().describe("An https link to a picture; it is copied to Lumina");
+  const titleOf = (a, out) => (out && (out.title || (out.draft && out.draft.title))) || a.title || "";
+
+  // read
+  tool("search_posts", "read", "Search published posts on Lumina by words in the title, tags or summary.",
+    { query: z.string().optional(), category, limit: z.number().int().min(1).max(25).optional() },
+    (a) => posts.searchPosts(a));
+  tool("read_post", "read", "Read a published post (or one of your own) as text, by id or slug.",
+    { id: z.string().describe("Post id or slug") }, (a) => posts.readPost(user, a));
+  tool("get_my_profile", "read", "The writer's name, bio, follower count and how many posts and drafts they have.",
+    {}, () => posts.myProfile(user));
+  tool("get_my_stats", "read", "Views, likes and comments on the writer's latest published posts.",
+    { limit: z.number().int().min(1).max(50).optional() }, (a) => posts.myStats(user, a));
+  tool("list_drafts", "read", "The writer's drafts and scheduled posts, newest first.",
+    { limit: z.number().int().min(1).max(50).optional() }, (a) => posts.listDrafts(user, a));
+  tool("read_draft", "read", "Read one of the writer's drafts, as text and HTML.",
+    { id }, (a) => posts.readDraft(user, a));
+
+  // drafts
+  tool("create_draft", "drafts", "Create a new draft. It is not published.",
+    { title: z.string().min(1).max(200), content, format, category, tags,
+      metaDescription: z.string().max(300).optional().describe("One-sentence summary for search results"),
+      coverImageUrl: cover },
+    (a) => posts.createDraft(user, agent, a), titleOf);
+  tool("update_draft", "drafts", "Change a draft. Only the fields given change; mode \"append\" adds content at the end instead of replacing it.",
+    { id, title: z.string().max(200).optional(), content: content.optional(), format,
+      mode: z.enum(["replace", "append"]).optional(), category, tags,
+      metaDescription: z.string().max(300).optional(), coverImageUrl: cover },
+    (a) => posts.updateDraft(user, agent, a), titleOf);
+  tool("add_image_from_url", "drafts", "Copy a picture from a link to Lumina. With draftId it is added at the end of that draft; otherwise the stored URL is returned.",
+    { url: z.string().url(), draftId: z.string().optional(), alt: z.string().max(200).optional(), caption: z.string().max(300).optional() },
+    (a) => posts.addImageFromUrl(user, agent, a), (a, out) => (out && out.draft ? out.draft.title : "image"));
+  tool("generate_cover", "drafts", "Generate a cover picture from the draft's title and set it as the draft's cover. Can take up to a minute.",
+    { draftId: z.string(), tone: z.enum(["Professional", "Casual", "Funny", "Inspirational", "Technical"]).optional() },
+    (a) => posts.generateCover(user, agent, a), titleOf);
+
+  // publish
+  tool("publish_draft", "publish", "Publish a draft now, or schedule it with publishAt. Needs a title, category, tag, cover and 50+ words.",
+    { id, publishAt: z.string().optional().describe("ISO date and time to schedule, e.g. 2026-12-20T09:00:00Z") },
+    (a) => posts.publishDraft(user, agent, a), titleOf);
+
+  return server;
+}
+
+// ── transport ───────────────────────────────────────────────────────────────
+
+router.use(express.json({ limit: "2mb" }));
+
+router.post("/", requireToken, tokenLimiter, async (req, res) => {
+  const server = buildServer(req.agent);
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  res.on("close", () => {
+    transport.close().catch(() => {});
+    server.close().catch(() => {});
+  });
+  try {
+    await server.connect(transport);
+    await transport.handleRequest(req, res, req.body);
+  } catch (err) {
+    logger.error("MCP request failed:", err);
+    if (!res.headersSent) {
+      res.status(500).json({ jsonrpc: "2.0", error: { code: -32603, message: "Internal error" }, id: null });
+    }
+  }
+});
+
+// Stateless: no server-sent stream to resume and no session to end.
+router.all("/", (req, res) => {
+  res.set("Allow", "POST");
+  res.status(405).json({ jsonrpc: "2.0", error: { code: -32000, message: "Use POST." }, id: null });
+});
+
+module.exports = router;

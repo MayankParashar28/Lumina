@@ -213,6 +213,9 @@ app.use("/embed", express.static(path.resolve("./public/embed"), {
   },
 }));
 app.use("/api", require("./routes/publicApi"));
+// 🤖 MCP server for AI agents (routes/mcp.js). Bearer-token auth only, so it
+// sits here too: no session, cookie or CSRF layer applies to it.
+app.use("/mcp", require("./routes/mcp"));
 
 // 📱 PWA: the service worker and manifest must be revalidated, not cached for a
 // year like other static files, or a new service worker would never reach

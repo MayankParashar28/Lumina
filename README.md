@@ -43,6 +43,7 @@
 ## Table of Contents
 
 - [Features](#features)
+- [Connect an AI Agent (MCP)](#connect-an-ai-agent-mcp)
 - [How the Machine Learning Works](#how-the-machine-learning-works)
 - [System Architecture](#system-architecture)
 - [Tech Stack](#tech-stack)
@@ -81,12 +82,36 @@
 - **Scheduled publishing**, drafts, AI title/continue-writing helpers, cover images (upload, AI, GIF).
 - **Embed your latest posts** on any website with a one-line snippet, or use the public JSON feed.
 - **Analytics** — views, likes, comments, followers, top posts, and when your audience reads.
+- **AI agents (MCP)** — connect Claude, Cursor or any MCP client to write drafts, add pictures and, if you allow it, publish. See below.
 
 ### Community & Safety
 - **Real-time notifications** (Socket.IO) for likes, comments, replies, mentions, follows and new posts.
 - **Email notifications** with per-type preferences and one-click unsubscribe (RFC 8058).
 - **Smarter moderation** — profanity filter and AI safety check, plus spam/abuse risk scoring with reasons: spam and threats are blocked, borderline comments are posted but queued for an admin, and suspicious accounts are listed.
 - **Admin dashboard** — users, posts, featuring, moderation queue, topic and embedding status.
+
+---
+
+## Connect an AI Agent (MCP)
+
+Lumina runs an MCP server at `https://llumina.online/mcp` (Streamable HTTP). A writer makes a token on **Settings > Agents** (`/user/agents`), chooses what it may do, and adds it to their agent:
+
+```bash
+claude mcp add --transport http lumina https://llumina.online/mcp --header "Authorization: Bearer lum_..."
+```
+
+| Scope | Tools |
+|---|---|
+| Read (always) | `search_posts`, `read_post`, `get_my_profile`, `get_my_stats`, `list_drafts`, `read_draft` |
+| Write drafts (default) | `create_draft` (Markdown or HTML), `update_draft`, `add_image_from_url`, `generate_cover` |
+| Publish (opt-in, verified email) | `publish_draft` (now or scheduled) |
+
+- Agents get the same rules as the editor: the sanitiser, moderation, covers copied to Cloudinary, and for publishing the cover, category, tag and 50-word checks, one post every 10 minutes and five an hour.
+- An agent only sees the tools its token allows, and can only change its writer's drafts, never live posts.
+- Posts an agent wrote or published say so to readers ("Written with the help of an AI agent").
+- Tokens are stored as SHA-256 hashes, shown once, limited to 60 requests a minute, and can be revoked at any time. Every write an agent makes is listed on the Agents page for 90 days.
+
+Code: `routes/mcp.js` (server and tools), `services/agentPosts.js` (what the tools do), `services/agentTokens.js`, `views/agents.ejs`.
 
 ---
 
@@ -281,6 +306,7 @@ sequenceDiagram
 | `QUEUE_WORKER_INLINE=false` | Run background jobs only in a separate `npm run worker` process |
 | `SOCKET_URL` | Separate real-time host, if Socket.IO runs elsewhere |
 | `GIPHY_API_KEY` | GIF covers in the editor |
+| `POLLINATIONS_TOKEN` | Optional: higher limits for generated covers |
 | `CRON_SECRET`, `METRICS_TOKEN` | Protect `/cron/publish-scheduled` and `/metrics` |
 | `NEWSLETTER_COOLDOWN_DAYS`, `MAX_NEWSLETTER_RECIPIENTS`, `MAX_FOLLOWER_EMAILS`, `FOLLOW_BURST_LIMIT` | Limits for follower emails and following |
 

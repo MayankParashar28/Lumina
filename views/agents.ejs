@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <%- include('./partials/header') %>
+        <title>Connect an agent | Lumina</title>
+        <meta name="robots" content="noindex">
+        <link rel="stylesheet" href="/css/auth.css?v=3">
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+</head>
+
+<body>
+    <%- include('./partials/nav', { searchQuery: '' }) %>
+
+    <div class="page-container">
+        <div class="settings-card agents">
+            <h1 class="settings-title">Connect an agent</h1>
+
+            <p class="ag-intro">
+                Let an AI agent such as Claude or Cursor work with your Lumina account: read posts,
+                write drafts, add pictures and, if you allow it, publish. It connects through
+                Lumina's MCP server with a token you make here.
+            </p>
+
+            <% if (newToken) { %>
+                <section class="ag-new" aria-labelledby="ag-new-title">
+                    <h2 id="ag-new-title" class="ag-h2"><i class="fas fa-key" aria-hidden="true"></i> Your new token for "<%= newToken.name %>"</h2>
+                    <p class="ag-warn">Copy it now. It won't be shown again; if you lose it, revoke it and make another.</p>
+                    <div class="ag-copyrow">
+                        <code class="ag-code" id="ag-token"><%= newToken.token %></code>
+                        <button type="button" class="ag-btn" data-copy="#ag-token">Copy</button>
+                    </div>
+
+                    <h3 class="ag-h3">Add it to your agent</h3>
+                    <p class="ag-label">Claude Code</p>
+                    <div class="ag-copyrow">
+                        <code class="ag-code" id="ag-cmd">claude mcp add --transport http lumina <%= mcpUrl %> --header "Authorization: Bearer <%= newToken.token %>"</code>
+                        <button type="button" class="ag-btn" data-copy="#ag-cmd">Copy</button>
+                    </div>
+                    <p class="ag-label">Any MCP client (JSON config)</p>
+                    <div class="ag-copyrow">
+<pre class="ag-code ag-pre" id="ag-json">{
+  "mcpServers": {
+    "lumina": {
+      "type": "http",
+      "url": "<%= mcpUrl %>",
+      "headers": { "Authorization": "Bearer <%= newToken.token %>" }
+    }
+  }
+}</pre>
+                        <button type="button" class="ag-btn" data-copy="#ag-json">Copy</button>
+                    </div>
+                </section>
+            <% } %>
+
+            <% if (error) { %>
+                <p class="ag-error" role="alert"><%= error %></p>
+            <% } %>
+
+            <section aria-labelledby="ag-make">
+                <h2 id="ag-make" class="ag-h2">Make a token</h2>
+                <form method="post" action="/user/agents" class="ag-form">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <label class="ag-label" for="ag-name">Name</label>
+                    <input class="form-control" id="ag-name" name="name" maxlength="60" required placeholder="Claude on my laptop">
+
+                    <fieldset class="ag-scopes">
+                        <legend class="ag-label">What it may do</legend>
+                        <label class="ag-scope">
+                            <input type="checkbox" name="scopes" value="read" checked disabled>
+                            <input type="hidden" name="scopes" value="read">
+                            <span><strong>Read</strong>: search and read posts, your drafts and your stats.</span>
+                        </label>
+                        <label class="ag-scope">
+                            <input type="checkbox" name="scopes" value="drafts" checked>
+                            <span><strong>Write drafts</strong>: create and edit drafts, add pictures, make covers. Nothing goes live; you publish from the editor.</span>
+                        </label>
+                        <label class="ag-scope <%= canPublish ? '' : 'is-off' %>">
+                            <input type="checkbox" name="scopes" value="publish" <%= canPublish ? '' : 'disabled' %>>
+                            <span><strong>Publish</strong>: take a draft live without you. The same rules as the editor apply,
+                                and the post says it was published by an agent.
+                                <% if (!canPublish) { %><em>Verify your email to allow this.</em><% } %></span>
+                        </label>
+                    </fieldset>
+                    <button type="submit" class="ag-btn ag-btn--primary">Make token</button>
+                </form>
+            </section>
+
+            <section aria-labelledby="ag-list">
+                <h2 id="ag-list" class="ag-h2">Your tokens</h2>
+                <% if (!tokens.length) { %>
+                    <p class="ag-muted">No tokens yet. Agents can't reach your account until you make one.</p>
+                <% } else { %>
+                    <ul class="ag-tokens">
+                        <% tokens.forEach(function (t) { %>
+                            <li class="ag-token">
+                                <div class="ag-token__main">
+                                    <strong><%= t.name %></strong>
+                                    <code class="ag-prefix"><%= t.prefix %>…</code>
+                                    <span class="ag-chips">
+                                        <% t.scopes.forEach(function (s) { %><span class="ag-chip ag-chip--<%= s %>"><%= s === 'drafts' ? 'write drafts' : s %></span><% }) %>
+                                    </span>
+                                    <span class="ag-muted ag-small">
+                                        Made <%= new Date(t.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) %>
+                                        · <%= t.lastUsedAt ? 'last used ' + new Date(t.lastUsedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'never used' %>
+                                    </span>
+                                </div>
+                                <form method="post" action="/user/agents/<%= t._id %>/revoke" class="ag-revoke">
+                                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                                    <button type="submit" class="ag-btn ag-btn--danger" aria-label="Revoke <%= t.name %>">Revoke</button>
+                                </form>
+                            </li>
+                        <% }) %>
+                    </ul>
+                <% } %>
+            </section>
+
+            <section aria-labelledby="ag-activity">
+                <h2 id="ag-activity" class="ag-h2">Recent agent activity</h2>
+                <% if (!actions.length) { %>
+                    <p class="ag-muted">Nothing yet.</p>
+                <% } else { %>
+                    <ul class="ag-actions">
+                        <% actions.forEach(function (a) { %>
+                            <li>
+                                <span class="ag-dot <%= a.ok ? 'is-ok' : 'is-fail' %>" aria-hidden="true"></span>
+                                <code><%= a.tool %></code>
+                                <span><%= a.detail %></span>
+                                <span class="ag-muted ag-small">
+                                    <%= a.token ? a.token.name : 'revoked token' %> ·
+                                    <%= new Date(a.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) %>
+                                    <%= a.ok ? '' : ' · refused' %>
+                                </span>
+                            </li>
+                        <% }) %>
+                    </ul>
+                <% } %>
+            </section>
+
+            <div class="form-actions">
+                <a href="/user/email-preferences" class="btn-cancel text-decoration-none">Back to settings</a>
+            </div>
+        </div>
+    </div>
+
+    <%- include('./partials/footer') %>
+
+    <style>
+        .agents { max-width: 760px; }
+        .ag-intro { color: #555; line-height: 1.6; margin: 0 0 1.5rem; }
+        .ag-h2 { font-size: 1.15rem; font-weight: 800; margin: 2rem 0 0.75rem; }
+        .ag-h3 { font-size: 1rem; font-weight: 700; margin: 1.25rem 0 0.5rem; }
+        .ag-label { display: block; font-weight: 700; font-size: 0.9rem; margin: 0.75rem 0 0.35rem; }
+        .ag-muted { color: #6b7280; }
+        .ag-small { font-size: 0.82rem; }
+        .ag-error { color: #b91c1c; font-weight: 600; }
+        .ag-new { border: 1px solid #c7d2fe; background: #f5f7ff; border-radius: 12px; padding: 1rem 1.25rem 1.25rem; }
+        .ag-new .ag-h2 { margin-top: 0.25rem; }
+        .ag-warn { color: #92400e; font-weight: 600; margin: 0 0 0.75rem; }
+        .ag-copyrow { display: flex; gap: 0.5rem; align-items: flex-start; }
+        .ag-code { flex: 1; min-width: 0; display: block; padding: 0.6rem 0.75rem; background: #fff; border: 1px solid #e5e7eb;
+            border-radius: 8px; font-size: 0.82rem; overflow-x: auto; white-space: nowrap; }
+        .ag-pre { white-space: pre; margin: 0; }
+        .ag-btn { flex: 0 0 auto; min-height: 40px; padding: 0.5rem 1rem; border-radius: 8px; border: 1px solid #d1d5db;
+            background: #fff; font-weight: 600; cursor: pointer; }
+        .ag-btn:hover { background: #f9fafb; }
+        .ag-btn:focus-visible { outline: 3px solid #6366f1; outline-offset: 2px; }
+        .ag-btn--primary { background: #111827; border-color: #111827; color: #fff; margin-top: 1rem; }
+        .ag-btn--primary:hover { background: #1f2937; }
+        .ag-btn--danger { color: #b91c1c; }
+        .ag-scopes { border: 0; padding: 0; margin: 0.5rem 0 0; }
+        .ag-scope { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.5rem 0; line-height: 1.5; cursor: pointer; }
+        .ag-scope input[type=checkbox] { margin-top: 0.3rem; width: 18px; height: 18px; flex: 0 0 auto; }
+        .ag-scope.is-off { color: #9ca3af; cursor: default; }
+        .ag-tokens, .ag-actions { list-style: none; margin: 0; padding: 0; }
+        .ag-token { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.85rem 0; border-top: 1px solid #eee; }
+        .ag-token__main { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; min-width: 0; }
+        .ag-prefix { font-size: 0.8rem; color: #6b7280; }
+        .ag-chips { display: inline-flex; gap: 0.3rem; flex-wrap: wrap; }
+        .ag-chip { font-size: 0.72rem; font-weight: 700; padding: 0.1rem 0.5rem; border-radius: 999px; background: #f3f4f6; color: #374151; }
+        .ag-chip--publish { background: #fef3c7; color: #92400e; }
+        .ag-token__main .ag-small { flex-basis: 100%; }
+        .ag-actions li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; padding: 0.5rem 0; border-top: 1px solid #f1f1f1; }
+        .ag-actions code { font-size: 0.8rem; }
+        .ag-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+        .ag-dot.is-ok { background: #10b981; }
+        .ag-dot.is-fail { background: #ef4444; }
+        @media (max-width: 600px) {
+            .agents { padding: 1.5rem 1rem; margin: 1.5rem auto; }
+            .ag-copyrow { flex-direction: column; align-items: stretch; }
+            .ag-token { flex-direction: column; align-items: flex-start; }
+        }
+    </style>
+    <script nonce="<%= cspNonce %>">
+        document.querySelectorAll("[data-copy]").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+                var src = document.querySelector(btn.dataset.copy);
+                if (!src || !navigator.clipboard) return;
+                navigator.clipboard.writeText(src.textContent.trim()).then(function () {
+                    btn.textContent = "Copied";
+                    setTimeout(function () { btn.textContent = "Copy"; }, 1500);
+                });
+            });
+        });
+    </script>
+</body>
+
+</html>

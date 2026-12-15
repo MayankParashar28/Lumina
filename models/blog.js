@@ -79,6 +79,17 @@ const blogSchema = new mongoose.Schema(
     publishAt: {
       type: Date,
     },
+    // Made through /mcp by an AI agent the author connected (routes/mcp.js).
+    // Shown to readers as a note on the post; set once, never cleared.
+    viaAgent: {
+      type: Boolean,
+      default: false,
+    },
+    agentName: {
+      type: String,
+      default: "",
+      maxlength: 60,
+    },
 
     likedBy: {
       type: [String],

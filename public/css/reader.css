@@ -347,3 +347,14 @@ mark.hl.hl--flash {
 .mention-menu__item:hover {
     background: var(--accent-gray);
 }
+
+/* ---------- "Written with the help of an AI agent" (posts made via /mcp) ---------- */
+.agent-note {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0.9rem auto 0;
+    font-size: 0.85rem;
+    color: #6b7280;
+}
