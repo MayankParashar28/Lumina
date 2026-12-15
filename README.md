@@ -94,7 +94,11 @@
 
 ## Connect an AI Agent (MCP)
 
-Lumina runs an MCP server at `https://llumina.online/mcp` (Streamable HTTP). A writer makes a token on **Settings > Agents** (`/user/agents`), chooses what it may do, and adds it to their agent:
+Lumina runs an MCP server at `https://llumina.online/mcp` (Streamable HTTP). There are two ways to connect.
+
+**Sign in from the agent (Claude on the web or desktop).** In Claude, open Settings > Connectors > Add custom connector and paste `https://llumina.online/mcp`. Claude sends you to Lumina, you sign in if needed and choose what it may do on an "Allow access" page, and you are sent back connected. No token to copy.
+
+**Paste a token (Claude Code, Cursor and other clients).** Make a token on **Settings > Agents** (`/user/agents`), choose what it may do, and add it to the agent:
 
 ```bash
 claude mcp add --transport http lumina https://llumina.online/mcp --header "Authorization: Bearer lum_..."
@@ -110,6 +114,7 @@ claude mcp add --transport http lumina https://llumina.online/mcp --header "Auth
 - An agent only sees the tools its token allows, and can only change its writer's drafts, never live posts.
 - Posts an agent wrote or published say so to readers ("Written with the help of an AI agent").
 - Tokens are stored as SHA-256 hashes, shown once, limited to 60 requests a minute, and can be revoked at any time. Every write an agent makes is listed on the Agents page for 90 days.
+- Signing in uses OAuth 2.1 as the MCP spec describes: discovery through `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server`, dynamic client registration at `/register`, PKCE (S256) at `/authorize`, and `/token` and `/revoke`. Access tokens last an hour; refresh tokens last 60 days and change on every use. Publish is never ticked for you on the consent page, and a consent link only works in the browser that started it. Each connection shows on the Agents page with a Disconnect button.
 
 Code: `routes/mcp.js` (server and tools), `services/agentPosts.js` (what the tools do), `services/agentTokens.js`, `views/agents.ejs`.
 

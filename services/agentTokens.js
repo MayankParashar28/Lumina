@@ -24,7 +24,7 @@ function normaliseScopes(raw) {
 
 async function createToken(userId, { name, scopes } = {}) {
   const cleanName = String(name || "").trim().slice(0, 60) || "My agent";
-  const active = await AgentToken.countDocuments({ user: userId, revokedAt: null });
+  const active = await AgentToken.countDocuments({ user: userId, revokedAt: null, kind: { $ne: "oauth" } });
   if (active >= MAX_ACTIVE_PER_USER) {
     const err = new Error(`You can have up to ${MAX_ACTIVE_PER_USER} agent tokens. Revoke one you no longer use first.`);
     err.status = 400;
@@ -48,6 +48,7 @@ async function authenticate(header) {
   try {
     const doc = await AgentToken.findOne({ tokenHash: hash(m[1]), revokedAt: null });
     if (!doc) return null;
+    if (doc.expiresAt && doc.expiresAt.getTime() <= Date.now()) return null;
     const user = await User.findById(doc.user).select("fullName email role isVerified profilePic");
     if (!user) return null;
     // At most one write a minute per token for "last used".
@@ -69,8 +70,14 @@ async function revokeToken(userId, tokenId) {
   return res.modifiedCount === 1;
 }
 
+// Live tokens and connections. An OAuth connection whose refresh token has run
+// out can't come back, so it is not listed.
 function listTokens(userId) {
-  return AgentToken.find({ user: userId, revokedAt: null }).sort({ createdAt: -1 }).lean();
+  return AgentToken.find({
+    user: userId,
+    revokedAt: null,
+    $or: [{ refreshExpiresAt: null }, { refreshExpiresAt: { $gt: new Date() } }],
+  }).sort({ createdAt: -1 }).lean();
 }
 
 function recordAction({ user, token, tool, ok = true, detail = "", blog = null }) {
@@ -97,5 +104,6 @@ module.exports = {
   recordAction,
   recentActions,
   normaliseScopes,
+  PREFIX,
   _hash: hash,
 };

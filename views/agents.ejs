@@ -19,8 +19,23 @@
             <p class="ag-intro">
                 Let an AI agent such as Claude or Cursor work with your Lumina account: read posts,
                 write drafts, add pictures and, if you allow it, publish. It connects through
-                Lumina's MCP server with a token you make here.
+                Lumina's MCP server.
             </p>
+
+            <section class="ag-web" aria-labelledby="ag-web-title">
+                <h2 id="ag-web-title" class="ag-h2">Claude on the web or desktop</h2>
+                <ol class="ag-steps">
+                    <li>In Claude, open <strong>Settings</strong>, then <strong>Connectors</strong>, and choose <strong>Add custom connector</strong>.</li>
+                    <li>Name it Lumina and paste this address:
+                        <div class="ag-copyrow">
+                            <code class="ag-code" id="ag-url"><%= mcpUrl %></code>
+                            <button type="button" class="ag-btn" data-copy="#ag-url">Copy</button>
+                        </div>
+                    </li>
+                    <li>Choose <strong>Connect</strong>. Lumina asks you to allow it; it then shows up in the list below.</li>
+                </ol>
+                <p class="ag-muted ag-small">No token needed. For Claude Code, Cursor and other tools that take a token, make one below.</p>
+            </section>
 
             <% if (newToken) { %>
                 <section class="ag-new" aria-labelledby="ag-new-title">
@@ -58,7 +73,7 @@
             <% } %>
 
             <section aria-labelledby="ag-make">
-                <h2 id="ag-make" class="ag-h2">Make a token</h2>
+                <h2 id="ag-make" class="ag-h2">Make a token (Claude Code, Cursor and others)</h2>
                 <form method="post" action="/user/agents" class="ag-form">
                     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                     <label class="ag-label" for="ag-name">Name</label>
@@ -87,27 +102,31 @@
             </section>
 
             <section aria-labelledby="ag-list">
-                <h2 id="ag-list" class="ag-h2">Your tokens</h2>
+                <h2 id="ag-list" class="ag-h2">Connected agents and tokens</h2>
                 <% if (!tokens.length) { %>
-                    <p class="ag-muted">No tokens yet. Agents can't reach your account until you make one.</p>
+                    <p class="ag-muted">Nothing connected yet. Agents can't reach your account until you connect one or make a token.</p>
                 <% } else { %>
                     <ul class="ag-tokens">
                         <% tokens.forEach(function (t) { %>
                             <li class="ag-token">
                                 <div class="ag-token__main">
                                     <strong><%= t.name %></strong>
-                                    <code class="ag-prefix"><%= t.prefix %>…</code>
+                                    <% if (t.kind === 'oauth') { %>
+                                        <span class="ag-chip ag-chip--app">signed in from the app</span>
+                                    <% } else { %>
+                                        <code class="ag-prefix"><%= t.prefix %>…</code>
+                                    <% } %>
                                     <span class="ag-chips">
                                         <% t.scopes.forEach(function (s) { %><span class="ag-chip ag-chip--<%= s %>"><%= s === 'drafts' ? 'write drafts' : s %></span><% }) %>
                                     </span>
                                     <span class="ag-muted ag-small">
-                                        Made <%= new Date(t.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) %>
+                                        <%= t.kind === 'oauth' ? 'Connected' : 'Made' %> <%= new Date(t.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) %>
                                         · <%= t.lastUsedAt ? 'last used ' + new Date(t.lastUsedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'never used' %>
                                     </span>
                                 </div>
                                 <form method="post" action="/user/agents/<%= t._id %>/revoke" class="ag-revoke">
                                     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                                    <button type="submit" class="ag-btn ag-btn--danger" aria-label="Revoke <%= t.name %>">Revoke</button>
+                                    <button type="submit" class="ag-btn ag-btn--danger" aria-label="<%= t.kind === 'oauth' ? 'Disconnect' : 'Revoke' %> <%= t.name %>"><%= t.kind === 'oauth' ? 'Disconnect' : 'Revoke' %></button>
                                 </form>
                             </li>
                         <% }) %>
@@ -179,6 +198,12 @@
         .ag-chips { display: inline-flex; gap: 0.3rem; flex-wrap: wrap; }
         .ag-chip { font-size: 0.72rem; font-weight: 700; padding: 0.1rem 0.5rem; border-radius: 999px; background: #f3f4f6; color: #374151; }
         .ag-chip--publish { background: #fef3c7; color: #92400e; }
+        .ag-chip--app { background: #e0e7ff; color: #3730a3; }
+        .ag-web { border: 1px solid #e5e7eb; border-radius: 12px; padding: 0.25rem 1.25rem 1rem; }
+        .ag-web .ag-h2 { margin-top: 1rem; }
+        .ag-steps { padding-left: 1.25rem; margin: 0 0 0.75rem; line-height: 1.6; }
+        .ag-steps li { margin: 0.4rem 0; }
+        .ag-steps .ag-copyrow { margin-top: 0.4rem; }
         .ag-token__main .ag-small { flex-basis: 100%; }
         .ag-actions li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; padding: 0.5rem 0; border-top: 1px solid #f1f1f1; }
         .ag-actions code { font-size: 0.8rem; }
