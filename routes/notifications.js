@@ -9,8 +9,10 @@ router.get("/", async (req, res) => {
   try {
     const userId = req.user?._id;
 
+    // Signed out (an old tab, or a link from an email): send people to sign
+    // in rather than logging it as a problem.
     if (!userId) {
-      logger.warn("❌ No userId found in request");
+      if ((req.get("accept") || "").includes("text/html")) return res.redirect("/user/signin");
       return res.status(401).json({ error: "Unauthorized" });
     }
 

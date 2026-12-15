@@ -12,7 +12,7 @@ const MongoStore = require("connect-mongo");
 const svgCaptcha = require("svg-captcha");
 const mongoose = require("mongoose");
 const moment = require("moment");
-const flash = require("connect-flash");
+const flash = require("./utils/flash");
 const { csrfSync } = require("csrf-sync"); // Maintained, CommonJS, session-based CSRF (Vercel/serverless-safe)
 const { optimizeImage } = require("./services/imageHelper");
 const aiRoute = require("./routes/ai");
@@ -201,6 +201,16 @@ app.use(helmet({
   },
 }));
 app.use(cookieParser());
+
+// 🧹 Scanners probe every site for WordPress and leaked config files
+// (/xmlrpc.php, /wp-login.php, /.env, /.git/config). Lumina has none of these,
+// so answer 404 here, before sessions and CSRF, instead of logging each probe
+// as a form-token error.
+const PROBE_RE = /(\.php\d?$|^\/wp-|^\/\.(env|git|aws|ssh|svn|hg|DS_Store)(\/|$)|^\/(cgi-bin|phpmyadmin)(\/|$))/i;
+app.use((req, res, next) => {
+  if (PROBE_RE.test(req.path)) return res.status(404).type("text/plain").send("Not found");
+  next();
+});
 
 // 🌐 Embeds + public API: used from OTHER sites, so they opt out of helmet's
 // same-origin resource policy, and sit above the auth/session layers because
