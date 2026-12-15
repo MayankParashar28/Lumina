@@ -5,6 +5,7 @@
     <%- include('./partials/header') %>
 </head>
 <link rel="stylesheet" href="/css/blog.css?v=10046">
+<link rel="stylesheet" href="/css/post-blocks.css?v=1">
 <!-- Quill Theme for matching styles -->
 <link href="https://cdn.quilljs.com/1.3.6/quill.snow.css" rel="stylesheet">
 <!-- Code blocks: loaded after blog.css so it wins on the shared `pre` rules. -->
@@ -308,8 +309,24 @@
                             const rawContent = document.getElementById("raw-content").textContent; // Get escaped HTML source
                             const blogBody = document.getElementById("blog-content");
 
-                            // Sanitize the HTML directly (Quill produces HTML)
-                            const cleanHTML = DOMPurify.sanitize(rawContent);
+                            // Sanitize the HTML directly (Quill produces HTML).
+                            // The server already sanitised it (utils/sanitize.js);
+                            // this pass mirrors its media rules: frames only from
+                            // the YouTube/Vimeo players, videos only from Cloudinary.
+                            const FRAME_OK = /^https:\/\/(www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]{11}|player\.vimeo\.com\/video\/\d{1,12}(\?h=[a-f0-9]{6,20})?)$/;
+                            const VIDEO_OK = /^https:\/\/res\.cloudinary\.com\/[\w-]+\/video\/upload\//;
+                            DOMPurify.addHook("uponSanitizeElement", function (node, data) {
+                                const src = node.getAttribute ? node.getAttribute("src") || "" : "";
+                                if ((data.tagName === "iframe" && !FRAME_OK.test(src)) ||
+                                    (data.tagName === "video" && !VIDEO_OK.test(src))) {
+                                    node.parentNode && node.parentNode.removeChild(node);
+                                }
+                            });
+                            const cleanHTML = DOMPurify.sanitize(rawContent, {
+                                ADD_TAGS: ["iframe"],
+                                ADD_ATTR: ["allow", "allowfullscreen", "sandbox", "referrerpolicy", "loading",
+                                    "controls", "preload", "playsinline", "poster"]
+                            });
                             blogBody.innerHTML = cleanHTML;
 
                             // Content was injected after load — add code-copy buttons

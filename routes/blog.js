@@ -98,7 +98,7 @@ const commentLimiter = rateLimit({
   store: makeRateLimitStore("rl:comment:"),
 });
 
-const { storage, cloudinary, upload } = require("../config/cloudConfig");
+const { storage, cloudinary, upload, videoUpload } = require("../config/cloudConfig");
 // upload is pre-configured with 5MB limit and MIME type validation
 
 // 👁️ Preview Blog
@@ -1496,26 +1496,50 @@ router.post("/delete/:blogId", async (req, res) => {
 // which lands in the global error middleware and renders an HTML error page.
 // This endpoint is called by fetch and its caller parses JSON, so an HTML 500
 // reaches the writer as a generic failure with no reason. Convert to JSON here.
-const acceptEditorImage = (req, res, next) =>
-  upload.single("image")(req, res, (err) => {
+// Sign-in is checked BEFORE multer runs. Checked after (as it used to be), an
+// anonymous request had already streamed its file to Cloudinary by the time
+// it was turned away -- free hosting for anyone who found the URL.
+const requireUploader = (req, res, next) => {
+  if (!req.user) return res.status(401).json({ error: "Please sign in to upload." });
+  next();
+};
+
+const jsonUploadErrors = (middleware, tooLarge) => (req, res, next) =>
+  middleware(req, res, (err) => {
     if (!err) return next();
     const message =
-      err.code === "LIMIT_FILE_SIZE"
-        ? "That image is larger than the 5MB limit."
-        : err.message || "That file could not be accepted.";
+      err.code === "LIMIT_FILE_SIZE" ? tooLarge : err.message || "That file could not be accepted.";
     return res.status(400).json({ error: message });
   });
 
-router.post("/editor-image", acceptEditorImage, async (req, res) => {
-  if (!req.user) {
-    return res.status(401).json({ error: "Please sign in to upload images." });
-  }
+const acceptEditorImage = jsonUploadErrors(upload.single("image"), "That image is larger than the 5MB limit.");
+
+router.post("/editor-image", requireUploader, acceptEditorImage, async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: "No image was received." });
   }
   // The storage engine returns Cloudinary's secure URL as `path`, already
   // resized to 1200px wide and format/quality-optimised by the upload preset.
   return res.json({ url: req.file.path });
+});
+
+// 🎬 A video inside a post. Same shape as /editor-image.
+//
+// The URL handed back always ends in .mp4 and the poster in .jpg: Cloudinary
+// converts on delivery based on the extension, so a .mov from an iPhone plays
+// everywhere and the poster frame needs no second upload.
+const acceptEditorVideo = jsonUploadErrors(videoUpload.single("video"), "That video is larger than the 50MB limit.");
+
+function videoUrls(secureUrl) {
+  const base = String(secureUrl || "").replace(/\.[a-z0-9]+$/i, "");
+  return { url: `${base}.mp4`, poster: `${base}.jpg` };
+}
+
+router.post("/editor-video", requireUploader, acceptEditorVideo, async (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({ error: "No video was received." });
+  }
+  return res.json(videoUrls(req.file.path));
 });
 
 // 📝 Create a Blog

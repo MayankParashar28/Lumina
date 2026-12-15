@@ -68,6 +68,10 @@
   // caret stable so the writer can carry on typing during the upload, and means
   // a failed upload leaves nothing behind rather than a broken data URI.
   function insert(quill, file) {
+    // With editor-blocks.js loaded, images become captioned figures and each
+    // upload holds its own placeholder, so several dropped at once land in
+    // order even when they finish out of order.
+    if (window.LuminaEditorBlocks) return window.LuminaEditorBlocks.insertImages(quill, [file]);
     var problem = rejectReason(file);
     if (problem) {
       toast(problem, "error");
@@ -113,8 +117,11 @@
         var input = document.createElement("input");
         input.type = "file";
         input.accept = ALLOWED.join(",");
+        input.multiple = !!window.LuminaEditorBlocks;
         input.addEventListener("change", function () {
-          if (input.files && input.files[0]) insert(quill, input.files[0]);
+          if (!input.files || !input.files.length) return;
+          if (window.LuminaEditorBlocks) window.LuminaEditorBlocks.insertImages(quill, input.files);
+          else insert(quill, input.files[0]);
         });
         input.click();
       });
@@ -131,7 +138,8 @@
       if (!files.length) return;
       e.preventDefault();
       e.stopPropagation();
-      files.forEach(function (file) { insert(quill, file); });
+      if (window.LuminaEditorBlocks) window.LuminaEditorBlocks.insertImages(quill, files);
+      else files.forEach(function (file) { insert(quill, file); });
     }, true);
 
     // 3. Drag and drop from the desktop.
@@ -156,7 +164,8 @@
         }
       }
 
-      files.forEach(function (file) { insert(quill, file); });
+      if (window.LuminaEditorBlocks) window.LuminaEditorBlocks.insertImages(quill, files);
+      else files.forEach(function (file) { insert(quill, file); });
     }, true);
 
     // 4. Safety net: rich HTML pasted from another page can carry
