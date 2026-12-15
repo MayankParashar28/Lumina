@@ -177,6 +177,12 @@ app.use(helmet({
       ],
       fontSrc: ["'self'", "https://fonts.gstatic.com", "https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net", "https://ka-f.fontawesome.com", "https://r2cdn.perplexity.ai"],
       imgSrc: ["'self'", "data:", "https:", "https://api.dicebear.com"],
+      // Videos in posts are uploaded to Cloudinary (POST /blog/editor-video);
+      // blob: lets the editor preview a file before it finishes uploading.
+      mediaSrc: ["'self'", "https://res.cloudinary.com", "blob:"],
+      // The only frames a post may contain: YouTube (privacy-enhanced domain)
+      // and Vimeo players. utils/sanitize.js enforces the same two hosts.
+      frameSrc: ["'self'", "https://www.youtube-nocookie.com", "https://player.vimeo.com"],
       connectSrc: [
         "'self'",
         "wss:",

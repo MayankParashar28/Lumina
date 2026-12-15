@@ -13,6 +13,27 @@
 // enforced by the same library the client already uses.
 const createDOMPurify = require('dompurify');
 
+// The two video players a post may frame, normalised to the one URL shape the
+// editor writes (public/javascript/editor-blocks.js). Anything else -- another
+// host, a javascript: URL, a YouTube URL with odd paths -- returns null.
+const YOUTUBE_EMBED = /^https:\/\/www\.youtube-nocookie\.com\/embed\/([A-Za-z0-9_-]{11})(?:\?[^"'<>\s]*)?$/;
+const VIMEO_EMBED = /^https:\/\/player\.vimeo\.com\/video\/(\d{1,12})(?:\?[^"'<>\s]*)?$/;
+function embedSrc(src) {
+    const value = String(src || '').trim();
+    let m = YOUTUBE_EMBED.exec(value);
+    if (m) return `https://www.youtube-nocookie.com/embed/${m[1]}`;
+    m = VIMEO_EMBED.exec(value);
+    if (m) {
+        // Unlisted Vimeo videos only play with their privacy hash.
+        const h = /[?&]h=([a-f0-9]{6,20})(?:&|$)/.exec(value);
+        return `https://player.vimeo.com/video/${m[1]}${h ? `?h=${h[1]}` : ''}`;
+    }
+    return null;
+}
+// Videos are only ever uploaded to Cloudinary (POST /blog/editor-video).
+const isCloudinaryVideo = (src) => /^https:\/\/res\.cloudinary\.com\/[\w-]+\/video\/upload\/[^"'<>\s]+$/.test(String(src || ''));
+const isCloudinaryPoster = (src) => /^https:\/\/res\.cloudinary\.com\/[\w-]+\/(?:video|image)\/upload\/[^"'<>\s]+$/.test(String(src || ''));
+
 // jsdom costs ~100ms to load and a process that never sanitises (the worker)
 // should not pay it, so the window is built on first use.
 let dompurify = null;
@@ -30,6 +51,46 @@ function purifier() {
         }
     });
 
+    // Media gate: a frame or a video survives only if it points where the
+    // editor itself would have put it. Checked on the element, before its
+    // attributes are filtered, so a rejected one disappears whole rather than
+    // leaving an empty <iframe> behind.
+    dompurify.addHook('uponSanitizeElement', (node, data) => {
+        const tag = data.tagName;
+        const drop = () => node.parentNode && node.parentNode.removeChild(node);
+        if (tag === 'iframe') {
+            if (!embedSrc(node.getAttribute && node.getAttribute('src'))) drop();
+        } else if (tag === 'video') {
+            if (!isCloudinaryVideo(node.getAttribute && node.getAttribute('src'))) drop();
+        } else if (node.classList && node.classList.contains('lx-uploading')) {
+            // An upload placeholder saved mid-upload: nothing to show a reader.
+            drop();
+        }
+    });
+
+    // Fixed attributes, whatever was submitted. A frame gets a sandbox, a
+    // referrer (YouTube refuses to play with none, and the site's policy is
+    // no-referrer), and lazy loading; a video gets native controls only.
+    dompurify.addHook('afterSanitizeAttributes', (node) => {
+        if (node.tagName === 'IFRAME') {
+            const src = embedSrc(node.getAttribute('src'));
+            for (const name of Array.from(node.attributes).map((a) => a.name)) node.removeAttribute(name);
+            node.setAttribute('src', src);
+            node.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-popups');
+            node.setAttribute('allow', 'fullscreen; picture-in-picture; encrypted-media');
+            node.setAttribute('allowfullscreen', '');
+            node.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+            node.setAttribute('loading', 'lazy');
+            node.setAttribute('title', node.getAttribute('title') || 'Embedded video');
+        } else if (node.tagName === 'VIDEO') {
+            node.setAttribute('controls', '');
+            node.setAttribute('preload', 'metadata');
+            node.setAttribute('playsinline', '');
+            const poster = node.getAttribute('poster');
+            if (poster && !isCloudinaryPoster(poster)) node.removeAttribute('poster');
+        }
+    });
+
     return dompurify;
 }
 
@@ -44,11 +105,15 @@ function purifier() {
 // text and cannot load or run anything, so permitting them avoids mangling an
 // otherwise legitimate post.
 //
-// Deliberately absent: script, style, iframe, object, embed, form/input/button,
-// svg, math, link, meta, base. There is no embed or video button in the toolbar,
-// so no legitimate post contains an iframe, and the browser-side pass does not
-// allow one either (DOMPurify's default HTML profile excludes it) — permitting
-// them here would widen what readers are served, not preserve what writers wrote.
+// Media blocks (editor-blocks.js) add figure/figcaption around images, tables,
+// galleries and videos, <video> for uploads, and <iframe> for YouTube/Vimeo.
+// iframe and video are allowed as TAGS here but each one is checked by the
+// hooks above: a frame must be a YouTube (nocookie) or Vimeo player URL, a
+// video must be a Cloudinary upload, and their attributes are rewritten to a
+// fixed safe set. Anything else is removed whole.
+//
+// Deliberately absent: script, style, object, embed, form/input/button,
+// svg, math, link, meta, base, audio, source.
 const POST_ALLOWED_TAGS = [
     // Blocks
     'p', 'div', 'br', 'hr',
@@ -58,8 +123,8 @@ const POST_ALLOWED_TAGS = [
     // Inline
     'a', 'span', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'del', 'ins',
     'mark', 'small', 'sub', 'sup', 'code', 'kbd', 'samp', 'abbr', 'cite', 'q',
-    // Media
-    'img',
+    // Media (iframe and video are host-checked by the hooks in purifier())
+    'img', 'video', 'iframe',
     // Tables
     'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'col', 'colgroup',
 ];
@@ -86,6 +151,8 @@ const POST_ALLOWED_ATTR = [
     'src', 'alt', 'width', 'height', 'loading',
     'class', 'style', 'dir', 'lang', 'spellcheck',
     'colspan', 'rowspan', 'scope', 'start', 'reversed', 'value',
+    // <video>; iframe attributes are set by the hook, not taken from input.
+    'controls', 'preload', 'playsinline', 'poster',
     // Quill 2 marks bullet vs ordered items with data-list; harmless and future-proof.
     'data-list',
 ];
@@ -125,6 +192,7 @@ const stripTags = (text) => {
 };
 
 module.exports = {
+    embedSrc,
     sanitizeHTML,
     sanitizePostBody,
     stripTags,

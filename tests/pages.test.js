@@ -95,7 +95,7 @@ test("the cached blog page still contains the script that renders the body", asy
   // The article body is injected by a nonce'd inline script, so a nonce mismatch
   // on this page means the post renders completely empty.
   const res = await request(ctx.app).get(`/blog/${blog.slug}`);
-  assert.ok(res.text.includes("DOMPurify.sanitize(rawContent)"));
+  assert.match(res.text, /DOMPurify\.sanitize\(rawContent\b/);
   assert.ok(
     res.text.includes('src="/vendor/dompurify/purify.js"'),
     "DOMPurify should be served locally, not from a CDN"

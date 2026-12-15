@@ -20,7 +20,7 @@ function createCloudinaryStorage(params = {}) {
             const uploadStream = cloudinary.uploader.upload_stream(
                 {
                     folder: params.folder,
-                    resource_type: 'image',
+                    resource_type: params.resourceType || 'image',
                     transformation: params.transformation,
                 },
                 (err, result) => {
@@ -65,8 +65,32 @@ const upload = multer({
     }
 });
 
+// 🎬 Videos inside a post body (POST /blog/editor-video). Streamed straight to
+// Cloudinary like images; no transformation at upload time, because Cloudinary
+// converts on delivery (the route hands back an .mp4 URL, so an iPhone .mov
+// still plays in Chrome and Firefox).
+//
+// 50MB: well inside Cloudinary's 100MB per-video ceiling on the free plan, and
+// a couple of minutes of phone video at sensible quality.
+const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
+const VIDEO_MIMES = ['video/mp4', 'video/webm', 'video/quicktime'];
+
+const videoUpload = multer({
+    storage: createCloudinaryStorage({ folder: 'lumina_videos', resourceType: 'video' }),
+    limits: { fileSize: VIDEO_MAX_BYTES, files: 1 },
+    fileFilter: (req, file, cb) => {
+        if (VIDEO_MIMES.includes(file.mimetype)) {
+            cb(null, true);
+        } else {
+            cb(new Error('Only MP4, WebM and MOV videos are allowed.'), false);
+        }
+    }
+});
+
 module.exports = {
     cloudinary,
     storage,
-    upload // Export pre-configured multer instance
+    upload, // Export pre-configured multer instance
+    videoUpload,
+    VIDEO_MAX_BYTES,
 };

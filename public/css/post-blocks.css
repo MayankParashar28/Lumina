@@ -1,0 +1,548 @@
+/* Rich post blocks (public/javascript/editor-blocks.js): how they look to a
+   reader (views/blog.ejs) and in the editor (addBlog/editBlog), plus the
+   editor's own panel, "/" menu and dialogs.
+
+   Several rules carry !important because blog.css styles every img, table
+   and iframe in a post with !important, and these blocks need different
+   sizing. Each one is scoped to an lx- block so plain content is unchanged. */
+
+/* ── shared block spacing ─────────────────────────────────────────────── */
+
+.ql-editor figure.lx-table,
+.ql-editor figure.lx-figure,
+.ql-editor figure.lx-gallery,
+.ql-editor figure.lx-video,
+.ql-editor figure.lx-embed,
+.ql-editor figure.lx-uploading {
+    margin: 2rem 0;
+    padding: 0;
+}
+
+.ql-editor figure figcaption {
+    margin-top: 0.6rem;
+    font-size: 0.9rem;
+    line-height: 1.5;
+    color: #6b7280;
+    text-align: center;
+}
+
+/* ── captioned image ──────────────────────────────────────────────────── */
+
+.ql-editor figure.lx-figure img {
+    display: block !important;
+    margin: 0 auto !important;
+    border-radius: 6px;
+}
+
+@media (min-width: 1000px) {
+    /* "Wide": breaks out of the text column, never wider than the window. */
+    .ql-editor figure.lx-figure.lx-wide {
+        width: min(calc(100vw - 48px), 1000px);
+        margin-left: calc(50% - min(calc(50vw - 24px), 500px));
+    }
+}
+
+/* ── gallery ──────────────────────────────────────────────────────────── */
+
+.ql-editor .lx-gallery-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.ql-editor .lx-gallery-grid.lx-n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ql-editor .lx-gallery-grid.lx-n1 { grid-template-columns: minmax(0, 1fr); }
+
+.ql-editor .lx-gallery-grid img {
+    width: 100% !important;
+    aspect-ratio: 1 / 1;
+    object-fit: cover;
+    margin: 0 !important;
+    border-radius: 4px;
+}
+
+@media (max-width: 480px) {
+    .ql-editor .lx-gallery-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ── table ────────────────────────────────────────────────────────────── */
+
+/* The figure scrolls sideways on a narrow screen; the page never does. */
+.ql-editor figure.lx-table {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+}
+
+.ql-editor figure.lx-table table {
+    display: table !important;
+    width: 100% !important;
+    max-width: none !important;
+    overflow: visible !important;
+    border-collapse: collapse;
+    font-size: 0.95rem;
+    line-height: 1.5;
+    margin: 0;
+}
+
+.ql-editor figure.lx-table th,
+.ql-editor figure.lx-table td {
+    border: 1px solid #e5e7eb;
+    padding: 0.55rem 0.8rem;
+    text-align: left;
+    vertical-align: top;
+    min-width: 6rem;
+}
+
+.ql-editor figure.lx-table th {
+    background: #f9fafb;
+    font-weight: 600;
+}
+
+.ql-editor figure.lx-table tbody tr:nth-child(even) td {
+    background: #fcfcfd;
+}
+
+/* ── video and embeds ─────────────────────────────────────────────────── */
+
+.ql-editor figure.lx-video video {
+    display: block;
+    width: 100% !important;
+    max-height: 80vh;
+    height: auto !important;
+    background: #000;
+    border-radius: 6px;
+}
+
+.ql-editor .lx-embed-frame {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #000;
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.ql-editor .lx-embed-frame iframe {
+    position: absolute;
+    inset: 0;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
+    border: 0;
+}
+
+/* ── divider ──────────────────────────────────────────────────────────── */
+
+.ql-editor hr.lx-divider,
+.ql-editor hr {
+    border: 0;
+    height: auto;
+    margin: 2.5rem 0;
+    text-align: center;
+    overflow: visible;
+}
+
+.ql-editor hr.lx-divider::before,
+.ql-editor hr::before {
+    content: "\2022\00A0\00A0\00A0\2022\00A0\00A0\00A0\2022";
+    font-size: 1rem;
+    color: #6b7280;
+}
+
+/* ══ editor only (#editor wraps the Quill instance on add/edit) ═════════ */
+
+#editor .ql-editor figure.lx-table,
+#editor .ql-editor figure.lx-figure,
+#editor .ql-editor figure.lx-gallery,
+#editor .ql-editor figure.lx-video,
+#editor .ql-editor figure.lx-embed,
+#editor .ql-editor hr.lx-divider {
+    cursor: pointer;
+    border-radius: 6px;
+    transition: box-shadow 0.15s ease;
+}
+
+#editor .ql-editor figure.lx-table:hover,
+#editor .ql-editor figure.lx-figure:hover,
+#editor .ql-editor figure.lx-gallery:hover,
+#editor .ql-editor figure.lx-video:hover,
+#editor .ql-editor figure.lx-embed:hover,
+#editor .ql-editor hr.lx-divider:hover {
+    box-shadow: 0 0 0 2px #c7d2fe;
+}
+
+/* In the editor a click selects the block; it does not play the video. */
+#editor .ql-editor .lx-embed-frame iframe,
+#editor .ql-editor figure.lx-video video {
+    pointer-events: none;
+}
+
+#editor .ql-editor figure.lx-uploading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    min-height: 120px;
+    border: 2px dashed #d1d5db;
+    border-radius: 8px;
+    background: #f9fafb;
+    color: #4b5563;
+    font-size: 0.95rem;
+}
+
+#editor .ql-editor figure.lx-uploading::before {
+    content: "";
+    width: 18px;
+    height: 18px;
+    border: 2px solid #c7d2fe;
+    border-top-color: #4f46e5;
+    border-radius: 50%;
+    animation: lx-spin 0.8s linear infinite;
+}
+
+@keyframes lx-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+    #editor .ql-editor figure.lx-uploading::before { animation: none; }
+}
+
+/* Toolbar buttons that use Font Awesome icons instead of Quill's SVGs. */
+.ql-toolbar button.ql-lx-table,
+.ql-toolbar button.ql-lx-video,
+.ql-toolbar button.ql-lx-insert {
+    color: #444;
+    font-size: 14px;
+    line-height: 1;
+}
+
+.ql-toolbar button.ql-lx-table:hover,
+.ql-toolbar button.ql-lx-video:hover,
+.ql-toolbar button.ql-lx-insert:hover {
+    color: #06c;
+}
+
+/* ── selected-block outline and panel ─────────────────────────────────── */
+
+.lx-outline {
+    position: absolute;
+    z-index: 1040;
+    pointer-events: none;
+    border: 2px solid #4f46e5;
+    border-radius: 8px;
+}
+
+.lx-panel {
+    position: absolute;
+    z-index: 1050;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    max-width: calc(100vw - 16px);
+    padding: 6px;
+    background: #111827;
+    border-radius: 10px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+.lx-panel[hidden],
+.lx-outline[hidden],
+.lx-menu[hidden] {
+    display: none;
+}
+
+.lx-panel input {
+    min-width: 0;
+    width: 200px;
+    height: 36px;
+    padding: 0 10px;
+    border: 1px solid #374151;
+    border-radius: 6px;
+    background: #1f2937;
+    color: #f9fafb;
+    font-size: 0.875rem;
+}
+
+.lx-panel input::placeholder { color: #9ca3af; }
+
+.lx-panel-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 36px;
+    height: 36px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #e5e7eb;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+.lx-panel-btn:hover,
+.lx-panel-btn.is-active {
+    background: #374151;
+    color: #fff;
+}
+
+.lx-panel-btn:focus-visible,
+.lx-panel input:focus-visible {
+    outline: 2px solid #a5b4fc;
+    outline-offset: 1px;
+}
+
+@media (max-width: 600px) {
+    .lx-panel input { width: 100%; flex: 1 1 100%; }
+}
+
+/* ── "/" menu ─────────────────────────────────────────────────────────── */
+
+.lx-menu {
+    position: absolute;
+    z-index: 1060;
+    max-height: 320px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 6px;
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+}
+
+.lx-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.lx-menu-item i {
+    width: 32px;
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    color: #374151;
+    background: #fff;
+}
+
+.lx-menu-item.is-active,
+.lx-menu-item:hover {
+    background: #eef2ff;
+}
+
+.lx-menu-text { display: flex; flex-direction: column; min-width: 0; }
+.lx-menu-label { font-size: 0.9rem; font-weight: 600; color: #111827; }
+.lx-menu-hint { font-size: 0.78rem; color: #6b7280; }
+.lx-menu-empty { padding: 10px; font-size: 0.875rem; color: #6b7280; }
+
+/* ── dialogs ──────────────────────────────────────────────────────────── */
+
+.lx-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(17, 24, 39, 0.45);
+}
+
+.lx-modal {
+    width: min(760px, 100%);
+    max-height: calc(100vh - 32px);
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    border-radius: 12px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+    overflow: hidden;
+}
+
+.lx-modal-head {
+    padding: 16px 20px 8px;
+}
+
+.lx-modal-head h2 {
+    margin: 0;
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: #111827;
+}
+
+.lx-modal-body {
+    padding: 8px 20px 12px;
+    overflow: auto;
+    min-height: 0;
+}
+
+.lx-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 20px 16px;
+    border-top: 1px solid #f3f4f6;
+}
+
+.lx-btn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 16px;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    background: #fff;
+    color: #111827;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.lx-btn:hover { background: #f9fafb; }
+
+.lx-btn-primary {
+    background: #111827;
+    border-color: #111827;
+    color: #fff;
+}
+
+.lx-btn-primary:hover { background: #1f2937; }
+
+.lx-btn:focus-visible,
+.lx-icon-btn:focus-visible,
+.lx-choice:focus-visible {
+    outline: 2px solid #4f46e5;
+    outline-offset: 2px;
+}
+
+.lx-label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #374151;
+}
+
+.lx-modal-body input[type="url"] {
+    width: 100%;
+    height: 44px;
+    padding: 0 12px;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    font-size: 0.95rem;
+}
+
+.lx-hint {
+    margin: 8px 0 0;
+    font-size: 0.8rem;
+    color: #6b7280;
+}
+
+.lx-hint.lx-error { color: #b91c1c; }
+
+.lx-choices { display: grid; gap: 10px; }
+
+.lx-choice {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    padding: 14px 16px;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    background: #fff;
+    text-align: left;
+    cursor: pointer;
+}
+
+.lx-choice:hover { border-color: #a5b4fc; background: #f5f7ff; }
+.lx-choice i { font-size: 1.1rem; color: #4f46e5; width: 24px; text-align: center; }
+.lx-choice span { display: flex; flex-direction: column; }
+.lx-choice strong { font-size: 0.95rem; color: #111827; }
+.lx-choice small { font-size: 0.8rem; color: #6b7280; }
+
+/* table editor */
+
+.lx-table-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.lx-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    margin: 0 4px;
+    font-size: 0.875rem;
+    color: #374151;
+    cursor: pointer;
+}
+
+.lx-table-count {
+    margin-left: auto;
+    font-size: 0.8rem;
+    color: #6b7280;
+}
+
+.lx-table-grid {
+    overflow: auto;
+    max-height: 50vh;
+}
+
+.lx-table-grid table {
+    border-collapse: separate;
+    border-spacing: 4px;
+}
+
+.lx-table-grid td { padding: 0; }
+
+.lx-table-grid input[type="text"] {
+    width: 9rem;
+    height: 38px;
+    padding: 0 8px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    font-size: 0.875rem;
+}
+
+.lx-table-grid table.lx-has-head tr:nth-child(2) input {
+    font-weight: 700;
+    background: #f9fafb;
+}
+
+.lx-table-grid input:focus {
+    outline: 2px solid #4f46e5;
+    outline-offset: 0;
+    border-color: transparent;
+}
+
+.lx-col-controls td,
+.lx-row-controls {
+    text-align: center;
+}
+
+.lx-icon-btn {
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #9ca3af;
+    cursor: pointer;
+}
+
+.lx-icon-btn:hover:not(:disabled) { background: #fee2e2; color: #b91c1c; }
+.lx-icon-btn:disabled { opacity: 0.3; cursor: default; }
