@@ -50,32 +50,35 @@
     opacity: 0.7;
 }
 
-/* Wide screens: sticky panel in the left gutter beside the 1000px column. */
+/* Laptop and wider: the panel sits in the left column of the post grid
+   (.content-wrapper: contents | story | actions), sticky as the story scrolls.
+   It used to be fixed in the page gutter and only appeared from 1440px, so on
+   most laptops readers got the "Contents" box on top of the story instead. */
 .post-toc--side {
     display: none;
 }
 
-@media (min-width: 1440px) {
-    .post-toc--side {
+@media (min-width: 1100px) {
+    .content-wrapper.has-toc {
+        grid-template-columns: minmax(190px, 1fr) minmax(0, 1000px) minmax(64px, 1fr);
+    }
+
+    .content-wrapper > .post-toc--side {
         display: block;
-        position: fixed;
-        top: 140px;
-        left: max(24px, calc((100vw - 1000px) / 2 - 260px));
-        width: 220px;
-        max-height: calc(100vh - 200px);
+        grid-column: 1;
+        grid-row: 1;
+        align-self: start;
+        justify-self: end;
+        position: sticky;
+        top: 110px;
+        width: 100%;
+        max-width: 240px;
+        max-height: calc(100vh - 140px);
         overflow-y: auto;
-        z-index: 20;
-        opacity: 0;
-        visibility: hidden;
-        transition: opacity 0.2s ease, visibility 0.2s ease;
     }
 
-    .post-toc--side.is-visible {
-        opacity: 1;
-        visibility: visible;
-    }
-
-    .post-toc--inline {
+    .content-wrapper.has-toc ~ .post-toc--inline,
+    .content-wrapper.has-toc .post-toc--inline {
         display: none;
     }
 }
