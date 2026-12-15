@@ -23,11 +23,25 @@ const agentTokenSchema = new Schema(
     scopes: { type: [{ type: String, enum: SCOPES }], default: ["read", "drafts"] },
     lastUsedAt: { type: Date, default: null },
     revokedAt: { type: Date, default: null },
+
+    // "manual": made on /user/agents and pasted into the agent; never expires.
+    // "oauth": a connection made by signing in from the agent (Claude on the
+    // web, for one). Its access token lasts an hour and the agent swaps its
+    // refresh token for a new pair; both rotate in place on this document, so
+    // one connection stays one row the writer can revoke.
+    kind: { type: String, enum: ["manual", "oauth"], default: "manual" },
+    client: { type: String, default: null }, // OAuth client_id
+    expiresAt: { type: Date, default: null }, // access token expiry (oauth)
+    refreshHash: { type: String, default: undefined },
+    refreshExpiresAt: { type: Date, default: null },
   },
   { timestamps: true }
 );
 
+agentTokenSchema.index({ refreshHash: 1 }, { unique: true, sparse: true });
+
 agentTokenSchema.methods.can = function (scope) {
+  if (this.expiresAt && this.expiresAt.getTime() <= Date.now()) return false;
   return !this.revokedAt && Array.isArray(this.scopes) && this.scopes.includes(scope);
 };
 

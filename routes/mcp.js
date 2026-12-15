@@ -13,6 +13,7 @@ const { z } = require("zod");
 const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");
 const { StreamableHTTPServerTransport } = require("@modelcontextprotocol/sdk/server/streamableHttp.js");
 const agentTokens = require("../services/agentTokens");
+const { resourceMetadataUrl } = require("../services/oauthServer");
 const posts = require("../services/agentPosts");
 const logger = require("../services/logger");
 const { makeRateLimitStore } = require("../services/redis");
@@ -32,10 +33,16 @@ Lumina allows one post every 10 minutes. Published posts show that an AI agent w
 async function requireToken(req, res, next) {
   const auth = await agentTokens.authenticate(req.get("authorization"));
   if (!auth) {
-    res.set("WWW-Authenticate", 'Bearer realm="lumina", error="invalid_token"');
+    // resource_metadata tells an OAuth-capable app where to start signing in
+    // (services/oauthServer.js); a pasted token works without any of that.
+    const hasToken = /^Bearer\s+\S/i.test(String(req.get("authorization") || ""));
+    res.set(
+      "WWW-Authenticate",
+      `Bearer realm="lumina"${hasToken ? ', error="invalid_token"' : ""}, resource_metadata="${resourceMetadataUrl()}"`
+    );
     return res.status(401).json({
       jsonrpc: "2.0",
-      error: { code: -32001, message: "A valid Lumina agent token is required. Make one at /user/agents." },
+      error: { code: -32001, message: "Sign in to Lumina to connect, or use a token made at /user/agents." },
       id: null,
     });
   }

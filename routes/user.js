@@ -758,6 +758,18 @@ function rememberFollowIntent(req, res) {
   });
 }
 
+// 🔑 "Sign in, then come back": /oauth/consent sets this when someone who
+// isn't signed in opens it (an agent asked to connect to their account).
+// Only consent pages are accepted, so it can't become an open redirect.
+const RETURN_TO = "lumina_return";
+const RETURN_TO_RE = /^\/oauth\/consent\?request=[A-Za-z0-9_-]{1,100}$/;
+function takeReturnTo(req, res) {
+  const raw = req.cookies ? req.cookies[RETURN_TO] : null;
+  if (!raw) return null;
+  res.clearCookie(RETURN_TO, { path: "/" });
+  return RETURN_TO_RE.test(String(raw)) ? String(raw) : null;
+}
+
 // Returns where to send them next, or null to use the caller's own default.
 // Never throws: a failed follow must not break a successful sign-in.
 async function applyFollowIntent(req, res, userId) {
@@ -934,7 +946,7 @@ router.post("/signin", authLimiter, async (req, res) => {
       // actually came to do and put them back where they were.
       const signedIn = jwt.decode(token) || {};
       const back = await applyFollowIntent(req, res, signedIn._id);
-      return res.redirect(back || "/");
+      return res.redirect(back || takeReturnTo(req, res) || "/");
     });
   } catch (error) {
     logger.error("❌ Error during sign-in:", error);
@@ -988,7 +1000,7 @@ router.get(
         const setCookieAndRedirect = async () => {
           res.cookie("token", jwtToken, AUTH_COOKIE);
           const back = await applyFollowIntent(req, res, user._id);
-          return res.redirect(back || "/");
+          return res.redirect(back || takeReturnTo(req, res) || "/");
         };
 
         if (req.session && typeof req.session.regenerate === "function") {
@@ -1134,7 +1146,7 @@ router.get("/verify/:token", verifyLimiter, async (req, res) => {
     res.cookie("token", token, AUTH_COOKIE);
 
     const back = await applyFollowIntent(req, res, newUser._id);
-    return res.redirect(back || "/");
+    return res.redirect(back || takeReturnTo(req, res) || "/");
   } catch (error) {
     logger.error("Verification Error:", error);
     return res.render("signin", { error: "Something went wrong during verification." });
@@ -1573,7 +1585,7 @@ router.post("/agents/:id/revoke", asyncRoute(async (req, res) => {
   if (!req.user || !req.user._id) return res.redirect("/user/signin");
   if (!mongoose.isValidObjectId(req.params.id)) return res.redirect("/user/agents");
   const done = await agentTokens.revokeToken(req.user._id, req.params.id);
-  req.flash(done ? "success" : "error", done ? "Token revoked. Agents using it can no longer reach your account." : "That token was already revoked.");
+  req.flash(done ? "success" : "error", done ? "Done. That agent can no longer reach your account." : "That was already disconnected.");
   return res.redirect("/user/agents");
 }));
 

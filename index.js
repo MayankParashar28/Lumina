@@ -226,6 +226,10 @@ app.use("/api", require("./routes/publicApi"));
 // 🤖 MCP server for AI agents (routes/mcp.js). Bearer-token auth only, so it
 // sits here too: no session, cookie or CSRF layer applies to it.
 app.use("/mcp", require("./routes/mcp"));
+// 🔑 OAuth for /mcp (services/oauthServer.js): /.well-known metadata,
+// /register, /authorize, /token and /revoke, so apps that only take a URL
+// (Claude on the web) can connect. The consent page is /oauth below.
+app.use(require("./services/oauthServer").buildRouter());
 
 // 📱 PWA: the service worker and manifest must be revalidated, not cached for a
 // year like other static files, or a new service worker would never reach
@@ -964,6 +968,7 @@ app.use("/blog", blogRoute);
 app.use("/user", userRoute);
 app.use("/admin", adminRoute); // 🛡️ Mount Admin Route
 app.use("/notifications", notificationsRoute);
+app.use("/oauth", require("./routes/oauth"));
 app.use("/highlights", highlightsRoute);
 app.use("/topics", require("./routes/topics"));
 app.use("/earn", require("./routes/earn"));
