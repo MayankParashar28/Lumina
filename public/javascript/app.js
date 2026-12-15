@@ -301,6 +301,11 @@
   // used to be dropped on submit, before the server had answered, so a publish
   // that failed (a bad cover, the cooldown, a network error) lost the post.
   const PENDING_KEY = "lumina:autosave-pending";
+  // Writing left within this long is put back automatically on return;
+  // older copies are offered; copies are kept for a week.
+  const RESTORE_WINDOW = 30 * 60 * 1000;
+  const KEEP_FOR = 7 * 24 * 60 * 60 * 1000;
+  let skipNextSave = false;
   const readCookie = (name) => {
     const hit = document.cookie.split("; ").find((c) => c.indexOf(name + "=") === 0);
     return hit ? decodeURIComponent(hit.slice(name.length + 1)) : "";
@@ -333,33 +338,60 @@
       const key = AUTOSAVE_PREFIX + el.dataset.autosave;
       const isForm = el.tagName === "FORM";
 
-      // 1) A save of this editor was sent and never confirmed: put the post
-      //    straight back. Otherwise, offer to restore an older copy.
+      // 1) Bring back what was being written.
+      //    - A save of this editor was sent and never confirmed: put it back.
+      //    - The writer left in the last RESTORE_WINDOW: put it back too, so
+      //      closing the tab by mistake or stepping away costs nothing. Not
+      //      if the post was saved somewhere else since (data-autosave-since,
+      //      the post's last update on the server).
+      //    - Older than that: offer it, and keep the offer up long enough to see.
       let saved = null;
       try { saved = JSON.parse(localStorage.getItem(key) || "null"); } catch (_) {}
+      if (saved && saved.t && Date.now() - saved.t > KEEP_FOR) {
+        try { localStorage.removeItem(key); } catch (_) {}
+        saved = null;
+      }
       const cameBack = pending && pending.name === el.dataset.autosave;
       if (cameBack) setPending(null);
-      if (cameBack && saved && saved.t && isForm) {
-        applyForm(el, saved.v || {});
+      const hasContent = !!(saved && saved.t) && (isForm
+        ? Object.entries(saved.v || {}).some(([k, v]) => k !== "draftId" && v && String(v).trim())
+        : saved.v && String(saved.v).trim());
+      const differs = hasContent && (isForm
+        ? JSON.stringify(saved.v) !== JSON.stringify(serializeForm(el))
+        : saved.v !== el.value);
+      const serverSince = Number(el.dataset.autosaveSince || 0);
+      const putBack = () => {
+        if (isForm) applyForm(el, saved.v || {});
+        else { el.value = saved.v; el.dispatchEvent(new Event("input", { bubbles: true })); }
+      };
+      // "Discard": drop the copy and show the page as the server has it.
+      const discard = {
+        label: "Discard",
+        onClick: () => {
+          try { localStorage.removeItem(key); } catch (_) {}
+          skipNextSave = true;
+          location.reload();
+        },
+      };
+      if (hasContent && differs && cameBack) {
+        putBack();
         window.showToast("Your post wasn't saved, so it's back in the editor as you left it.", "info", 6000);
-      } else if (saved && saved.t) {
-        const hasContent = isForm
-          ? Object.values(saved.v || {}).some((v) => v && String(v).trim())
-          : saved.v && String(saved.v).trim();
-        if (hasContent) {
-          const when = new Date(saved.t).toLocaleString();
-          window.showToast(`Unsaved draft from ${when} found.`, "info", {
-            timeout: 12000,
-            action: {
-              label: "Restore",
-              onClick: () => {
-                if (isForm) applyForm(el, saved.v);
-                else { el.value = saved.v; el.dispatchEvent(new Event("input", { bubbles: true })); }
-                window.showToast("Draft restored", "success", 1600);
-              },
+      } else if (hasContent && differs && Date.now() - saved.t <= RESTORE_WINDOW && saved.t > serverSince) {
+        putBack();
+        const mins = Math.max(1, Math.round((Date.now() - saved.t) / 60000));
+        window.showToast(`Picked up where you left off (${mins} min ago).`, "info", { timeout: 8000, action: discard });
+      } else if (hasContent && differs) {
+        const when = new Date(saved.t).toLocaleString();
+        window.showToast(`Unsaved writing from ${when} found.`, "info", {
+          timeout: 30000,
+          action: {
+            label: "Restore",
+            onClick: () => {
+              putBack();
+              window.showToast("Restored", "success", 1600);
             },
-          });
-        }
+          },
+        });
       }
 
       // 2) Save (debounced) while typing, updating any [data-autosave-status] UI.
@@ -375,6 +407,7 @@
         clearTimeout(timer);
         setStatus("Saving…", true);
         timer = setTimeout(() => {
+          timer = null;
           try {
             const v = isForm ? serializeForm(el) : el.value;
             localStorage.setItem(key, JSON.stringify({ t: Date.now(), v }));
@@ -385,6 +418,25 @@
         }, 800);
       };
       el.addEventListener("input", save);
+      // Picking a category, cover or date fires change, not input.
+      el.addEventListener("change", save);
+
+      // Leaving the page (closing the tab, switching app, navigating away):
+      // write the copy now instead of waiting for the pause above, so the
+      // last few words aren't lost.
+      const saveNow = () => {
+        if (skipNextSave || !timer) return;
+        clearTimeout(timer);
+        timer = null;
+        try {
+          const v = isForm ? serializeForm(el) : el.value;
+          localStorage.setItem(key, JSON.stringify({ t: Date.now(), v }));
+        } catch (_) {}
+      };
+      window.addEventListener("pagehide", saveNow);
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") saveNow();
+      });
 
       // 3) On submit, save the latest now and remember that a save is on
       //    its way (step 1 puts the post back if it doesn't go through).
