@@ -109,6 +109,11 @@ router.get("/sitemap.xml", async (req, res) => {
             Blog.aggregate([
                 { $match: { status: "published", createdBy: { $ne: null } } },
                 { $group: { _id: "$createdBy", lastmod: { $max: "$updatedAt" } } },
+                // Only writers whose account still exists: a deleted writer's
+                // posts can stay up, but their page is gone.
+                { $lookup: { from: "users", localField: "_id", foreignField: "_id", as: "u", pipeline: [{ $project: { _id: 1 } }] } },
+                { $match: { "u.0": { $exists: true } } },
+                { $project: { u: 0 } },
             ]),
         ]);
 

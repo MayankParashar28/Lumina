@@ -141,3 +141,28 @@ test("the sitemap and feed are saved, and a new post replaces the saved copy", a
   const c = await request(ctx.app).get("/rss.xml");
   assert.ok(!c.text.includes("Second Feed Entry"));
 });
+
+test("a writer who does not exist gets a 404 page, not a hang", async () => {
+  const ghost = "695f72b33293495c8a27ba9c";
+  // Without a query string the page goes through the public cache path (no
+  // session), which is where this used to hang.
+  const a = await request(ctx.app).get(`/user/profile/${ghost}`).timeout(5000);
+  assert.equal(a.status, 404);
+  assert.match(a.text, /<meta name="robots" content="noindex, nofollow">/);
+  const b = await request(ctx.app).get(`/user/profile/${ghost}?ref=x`).timeout(5000);
+  assert.equal(b.status, 404);
+  const c = await request(ctx.app).get(`/user/profile/not-an-id`).timeout(5000);
+  assert.equal(c.status, 404);
+});
+
+test("the sitemap leaves out writers whose account was deleted", async () => {
+  const gone = await makeAuthor();
+  const kept = await makeAuthor();
+  await makePost(gone);
+  await makePost(kept);
+  await ctx.User.deleteOne({ _id: gone._id });
+
+  const res = await request(ctx.app).get("/sitemap.xml");
+  assert.ok(res.text.includes(`/user/profile/${kept._id}`));
+  assert.ok(!res.text.includes(`/user/profile/${gone._id}`));
+});

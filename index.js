@@ -651,7 +651,16 @@ const passportSession = passport.session();
 const flashMiddleware = flash();
 app.use((req, res, next) => (req.publicCache ? next() : passportInit(req, res, next)));
 app.use((req, res, next) => (req.publicCache ? next() : passportSession(req, res, next)));
-app.use((req, res, next) => (req.publicCache ? next() : flashMiddleware(req, res, next)));
+// Public pages skip the session, so there is no flash store. A route that
+// still calls req.flash there (for example to say a profile was not found)
+// must not crash: before this, the TypeError was thrown again from the
+// route's own error handler and the request never got an answer.
+const noFlash = (type, msg) => (type === undefined ? {} : msg === undefined ? [] : 0);
+app.use((req, res, next) => {
+  if (!req.publicCache) return flashMiddleware(req, res, next);
+  req.flash = noFlash;
+  next();
+});
 
 app.use((req, res, next) => {
   if (req.publicCache) {
