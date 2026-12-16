@@ -79,10 +79,16 @@ router.get("/profile/:userId", async (req, res) => {
   try {
     const { userId } = req.params;
 
-    if (!userId.match(/^[0-9a-fA-F]{24}$/)) {
-      req.flash("error", "Invalid User ID.");
-      return res.redirect("/");
-    }
+    // A writer who does not exist (a wrong link, or a deleted account whose
+    // posts are still up) gets a real 404, so search engines drop the URL
+    // instead of following a redirect to the home page.
+    const notFound = () => res.status(404).render("404", {
+      title: "Writer not found | Lumina",
+      metaDescription: "This writer's page does not exist or has been removed.",
+      noIndex: true,
+    });
+
+    if (!userId.match(/^[0-9a-fA-F]{24}$/)) return notFound();
 
     // Whose page is it? Decided before the posts are fetched, because a visitor
     // must only see published posts: drafts, private and scheduled posts were
@@ -106,10 +112,7 @@ router.get("/profile/:userId", async (req, res) => {
       User.findById(userId).select("-password -salt -verificationToken -resetPasswordToken"),
       Blog.find(postFilter).select("-body").sort({ createdAt: -1 }).lean(),
     ]);
-    if (!user) {
-      req.flash("error", "User not found.");
-      return res.redirect("/");
-    }
+    if (!user) return notFound();
 
     // Calculate Stats. `likes` is a Number on the blog schema, not an array —
     // reading .length here produced NaN, which the view rendered as "0 Likes".
