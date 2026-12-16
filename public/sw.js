@@ -18,7 +18,7 @@ const MAX_POSTS = 30;
 const MAX_ASSETS = 150;
 
 const POST_RE = /^\/blog\/(?:[a-f\d]{24}|[a-z\d]+(?:-[a-z\d]+)*-[a-f\d]{6})$/i;
-const ASSET_RE = /^\/(?:css|javascript|images|vendor|embed)\/|^\/(?:favicon\.ico|apple-touch-icon\.png)$/;
+const ASSET_RE = /^\/(?:css|javascript|images|vendor|icons|embed)\/|^\/(?:favicon\.ico|apple-touch-icon\.png)$/;
 // Never intercepted (apart from the offline fallback for page loads): live
 // data, auth, editing, APIs, realtime.
 const BYPASS_RE = /^\/(?:api|socket\.io|notifications|highlights|admin|metrics|health|healthz|cron|captcha|ai)(?:\/|$)|^\/blog\/(?:edit|api|preview)(?:\/|$)/;
