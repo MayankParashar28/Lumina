@@ -443,6 +443,8 @@ app.use((req, res, next) => {
   // which is never wrong, unlike a hardcoded domain. `trust proxy` is on, so
   // req.protocol is the client-facing scheme behind Render's proxy.
   res.locals.requestOrigin = `${req.protocol}://${req.get("host")}`;
+  // Lets the account menu mark the page the reader is on.
+  res.locals.currentPath = req.path;
   // Auth pages are a form and nothing else, so they skip two libraries they can
   // never use: Socket.io (its init in partials/nav requires a logged-in user, and
   // these routes are only reachable while anonymous) and Lenis smooth-scroll (the

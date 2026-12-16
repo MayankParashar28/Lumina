@@ -84,31 +84,43 @@
             // 🔓 Items appear once they're useful or earned (services/unlockRules.js).
             const U = locals.unlocks || { has: () => true, isNew: () => false, next: [], checklist: [] };
             const me = locals.user;
-            const links = [
-              ['drafts', '/blog/drafts', 'My Drafts', 'fa-regular fa-file-lines'],
-              ['analytics', '/user/analytics', 'Analytics', 'fa-solid fa-chart-simple'],
-              ['newsletter', '/user/newsletter', 'Email Followers', 'fa-regular fa-envelope'],
-              null, // divider between writing and reading
-              [null, '/user/bookmarks', 'Bookmarks', 'fa-regular fa-bookmark'],
-              ['highlights', '/highlights', 'Highlights', 'fa-solid fa-highlighter'],
-              ['history', '/user/reading-history', 'Recently Read', 'fa-regular fa-clock'],
-              ['vibe', '/user/vibe', 'Your Vibe', 'fa-solid fa-wand-magic-sparkles'],
-            ].filter((l) => l === null || !l[0] || U.has(l[0]));
-            // No divider at the start, end, or twice in a row.
-            const rows = links.filter((l, i, a) => l !== null || (i > 0 && i < a.length - 1 && a[i - 1] !== null));
+            const here = (locals.currentPath || '').split('?')[0];
+            // Named groups instead of one unlabelled divider. A group with nothing
+            // unlocked yet is left out entirely, heading and all.
+            const groups = [
+              ['Writing', [
+                ['drafts', '/blog/drafts', 'My Drafts', 'fa-regular fa-file-lines'],
+                ['analytics', '/user/analytics', 'Analytics', 'fa-solid fa-chart-simple'],
+                ['newsletter', '/user/newsletter', 'Email Followers', 'fa-regular fa-envelope'],
+              ]],
+              ['Reading', [
+                [null, '/user/bookmarks', 'Bookmarks', 'fa-regular fa-bookmark'],
+                ['highlights', '/highlights', 'Highlights', 'fa-solid fa-highlighter'],
+                ['history', '/user/reading-history', 'Recently Read', 'fa-regular fa-clock'],
+                ['vibe', '/user/vibe', 'Your Vibe', 'fa-solid fa-wand-magic-sparkles'],
+              ]],
+              ['Account', [
+                [null, '/user/email-preferences', 'Settings', 'fa-solid fa-gear'],
+                [null, '/user/agents', 'AI agents', 'fa-solid fa-robot'],
+                me.role === 'ADMIN' ? [null, '/admin', 'Admin', 'fa-solid fa-shield-halved'] : false,
+              ]],
+            ].map(([label, items]) => [label, items.filter((l) => l && (!l[0] || U.has(l[0])))])
+             .filter(([, items]) => items.length);
             const done = U.checklist.filter((c) => c.done).length;
             const nextStep = U.checklist.find((c) => !c.done);
           %>
           <div class="dropdown-menu-custom account-menu" id="account-menu" data-lenis-prevent>
-            <a href="/user/profile" class="am-head">
-              <img src="<%= typeof optimizeImage === 'function' && me.profilePic ? optimizeImage(me.profilePic, { width: 80, height: 80, crop: 'fill' }) : (me.profilePic || '/images/default-avatar.png') %>"
-                   alt="" class="am-head__avatar" width="40" height="40" loading="lazy" data-fallback="/images/default-avatar.png">
-              <span class="am-head__text">
-                <span class="am-head__name"><%= me.fullName || 'Your profile' %></span>
-                <span class="am-head__sub">View profile</span>
-              </span>
-              <% if (me.role === 'ADMIN') { %><span class="am-badge">Admin</span><% } %>
-            </a>
+            <div class="am-top">
+              <a href="/user/profile" class="am-head"<% if (here === '/user/profile') { %> aria-current="page"<% } %>>
+                <img src="<%= typeof optimizeImage === 'function' && me.profilePic ? optimizeImage(me.profilePic, { width: 88, height: 88, crop: 'fill' }) : (me.profilePic || '/images/default-avatar.png') %>"
+                     alt="" class="am-head__avatar" width="44" height="44" loading="lazy" data-fallback="/images/default-avatar.png">
+                <span class="am-head__text">
+                  <span class="am-head__name"><%= me.fullName || 'Your profile' %><% if (me.role === 'ADMIN') { %> <span class="am-badge">Admin</span><% } %></span>
+                  <span class="am-head__sub">View profile</span>
+                </span>
+              </a>
+              <a href="/blog/add-new" class="am-write" title="Write a story"><i class="fa-solid fa-pen-nib" aria-hidden="true"></i><span>Write</span></a>
+            </div>
 
             <% if (nextStep) { %>
               <a href="<%= nextStep.href %>" class="am-start">
@@ -121,17 +133,18 @@
               </a>
             <% } %>
 
-            <a href="/blog/add-new" class="am-write"><i class="fa-solid fa-pen-nib" aria-hidden="true"></i> Write a story</a>
-
             <nav class="am-list" aria-label="Your account">
-              <% rows.forEach(function (l) { if (l === null) { %>
-                <span class="am-divider" role="separator"></span>
-              <% return; } %>
-                <a href="<%= l[1] %>" class="am-item">
-                  <i class="<%= l[3] %>" aria-hidden="true"></i>
-                  <span><%= l[2] %></span>
-                  <% if (l[0] && U.isNew(l[0])) { %><span class="am-new">New</span><% } %>
-                </a>
+              <% groups.forEach(function ([label, items]) { %>
+                <div class="am-group" role="group" aria-label="<%= label %>">
+                  <span class="am-group__label" aria-hidden="true"><%= label %></span>
+                  <% items.forEach(function (l) { %>
+                    <a href="<%= l[1] %>" class="am-item"<% if (here === l[1]) { %> aria-current="page"<% } %>>
+                      <i class="<%= l[3] %>" aria-hidden="true"></i>
+                      <span><%= l[2] %></span>
+                      <% if (l[0] && U.isNew(l[0])) { %><span class="am-new">New</span><% } %>
+                    </a>
+                  <% }) %>
+                </div>
               <% }) %>
             </nav>
 
@@ -147,11 +160,6 @@
             <% } %>
 
             <div class="am-foot">
-              <% if (me.role === 'ADMIN') { %>
-                <a href="/admin" class="am-foot__link"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Admin</a>
-              <% } %>
-              <a href="/user/email-preferences" class="am-foot__link"><i class="fa-solid fa-gear" aria-hidden="true"></i> Settings</a>
-              <a href="/user/agents" class="am-foot__link"><i class="fa-solid fa-robot" aria-hidden="true"></i> Agents</a>
               <a href="/user/logout" class="am-foot__link am-foot__link--out"><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i> Log out</a>
             </div>
           </div>
@@ -313,23 +321,52 @@
         if (!dropdownMenu) return;
         dropdownMenu.classList.toggle('active', open);
         profileTrigger?.setAttribute('aria-expanded', String(open));
+        // Dims the page and stops it scrolling on phones (unlocks.css).
+        document.documentElement.classList.toggle('am-open', open);
       };
+
+      const menuLinks = () => dropdownMenu ? [...dropdownMenu.querySelectorAll('a[href]')] : [];
 
       profileTrigger?.addEventListener('click', (e) => {
         e.stopPropagation();
-        setMenu(!dropdownMenu.classList.contains('active'));
+        const open = !dropdownMenu.classList.contains('active');
+        setMenu(open);
+        // Opened from the keyboard (Enter or Space give detail 0): move focus in.
+        // Next frame: the menu is still visibility:hidden at this instant, and a
+        // hidden element cannot take focus.
+        if (open && e.detail === 0) requestAnimationFrame(() => menuLinks()[0]?.focus());
       });
 
       document.addEventListener('click', (e) => {
         if (dropdownMenu && !dropdownMenu.contains(e.target)) setMenu(false);
       });
 
-      // Escape closes the menu and returns focus to the avatar button.
+      // Arrow keys, Home and End move through the menu; Escape closes it and
+      // returns focus to the avatar button.
       document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && dropdownMenu?.classList.contains('active')) {
+        if (!dropdownMenu?.classList.contains('active')) return;
+        if (e.key === 'Escape') {
           setMenu(false);
           profileTrigger?.focus();
+          return;
         }
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+        const links = menuLinks();
+        if (!links.length) return;
+        e.preventDefault();
+        const i = links.indexOf(document.activeElement);
+        const next =
+          e.key === 'Home' ? 0 :
+          e.key === 'End' ? links.length - 1 :
+          e.key === 'ArrowDown' ? (i + 1) % links.length :
+          (i <= 0 ? links.length - 1 : i - 1);
+        links[next].focus();
+      });
+
+      // Tabbing out of the menu closes it, so it never sits open behind focus.
+      dropdownMenu?.addEventListener('focusout', (e) => {
+        const to = e.relatedTarget;
+        if (to && !dropdownMenu.contains(to) && to !== profileTrigger) setMenu(false);
       });
 
       // Foggy Toast Auto-Dismiss
