@@ -14,9 +14,9 @@ const EMBEDDING_MODEL_ID = process.env.GOOGLE_EMBEDDING_MODEL || "gemini-embeddi
 // (numDimensions: 768) keeps working.
 const EMBEDDING_DIMS = Number(process.env.GOOGLE_EMBEDDING_DIMS) || 768;
 
-const TEXT_MODEL_ID = process.env.GOOGLE_GEMINI_MODEL || "gemini-2.5-flash";
+// Text calls go through services/llm.js (retries, timeouts, model fallback).
+const llm = require("./llm");
 
-const genAI = GOOGLE_API_KEY ? new GoogleGenerativeAI(GOOGLE_API_KEY) : null;
 const embedAI = EMBEDDING_API_KEY ? new GoogleGenerativeAI(EMBEDDING_API_KEY) : null;
 
 /**
@@ -37,17 +37,19 @@ async function generateEmbedding(text, { taskType = "RETRIEVAL_DOCUMENT" } = {})
     if (!text || typeof text !== "string") return [];
 
     try {
-        const model = embedAI.getGenerativeModel({ model: EMBEDDING_MODEL_ID });
+        const model = embedAI.getGenerativeModel({ model: EMBEDDING_MODEL_ID }, { timeout: 15000 });
 
         // Truncate text to avoid token limits. ~4 chars per token.
         const safeText = text.substring(0, 8000);
 
-        const result = await model.embedContent({
+        // Retried, but never on another model: vectors from different models
+        // can't be compared with the ones already stored.
+        const result = await llm.withRetries(() => model.embedContent({
             content: { role: "user", parts: [{ text: safeText }] },
             taskType,
             // Passed straight through to the REST API.
             outputDimensionality: EMBEDDING_DIMS,
-        });
+        }), { purpose: "embedding" });
         const values = (result.embedding && result.embedding.values) || [];
         return values;
     } catch (error) {
@@ -62,18 +64,10 @@ async function generateEmbedding(text, { taskType = "RETRIEVAL_DOCUMENT" } = {})
  * always have a non-AI fallback.
  */
 async function generateJson(prompt, { timeoutMs = 15000, temperature = 0.2 } = {}) {
-    if (!genAI) return null;
+    if (!llm.enabled()) return null;
     try {
-        const model = genAI.getGenerativeModel({
-            model: TEXT_MODEL_ID,
-            generationConfig: { responseMimeType: "application/json", temperature },
-        });
-        const call = model.generateContent(prompt);
-        const timeout = new Promise((_, reject) =>
-            setTimeout(() => reject(new Error(`Gemini timed out after ${timeoutMs}ms`)), timeoutMs).unref?.()
-        );
-        const result = await Promise.race([call, timeout]);
-        const raw = result.response.text().trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
+        const { text } = await llm.generate(prompt, { json: true, temperature, timeoutMs, purpose: "json" });
+        const raw = text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
         return JSON.parse(raw);
     } catch (error) {
         logger.warn("⚠️ Gemini JSON call failed: %s", error.message);
@@ -108,6 +102,6 @@ module.exports = {
     cosineSimilarity,
     EMBEDDING_MODEL_ID,
     EMBEDDING_DIMS,
-    aiEnabled: () => !!genAI,
+    aiEnabled: () => llm.enabled(),
     embeddingsEnabled: () => !!embedAI,
 };

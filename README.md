@@ -299,6 +299,7 @@ sequenceDiagram
 | `GOOGLE_GEMINI_API_KEY` | Gemini text + embeddings |
 | `GOOGLE_GEMINI_KEY_LIGHT` | Optional second key for lighter AI calls |
 | `GOOGLE_GEMINI_MODEL` | Text model (default `gemini-2.5-flash`) |
+| `GOOGLE_GEMINI_FALLBACK_MODEL` | Used when the main model is busy or failing (default `gemini-2.5-flash-lite`). Every AI call retries busy errors with backoff, then falls back to this model; see `services/llm.js` |
 | `GOOGLE_EMBEDDING_MODEL` / `GOOGLE_EMBEDDING_DIMS` | Embedding model (default `gemini-embedding-001`) and size (default `768`) |
 | `GOOGLE_EMBEDDING_API_KEY` | Separate key for embeddings (defaults to the Gemini key) |
 | `VECTOR_INDEX_NAME` | Atlas Vector Search index name (default `blog_vector_index`) |

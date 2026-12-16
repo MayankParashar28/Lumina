@@ -10,16 +10,9 @@ const ModerationLog = require("../models/moderationLog");
 // judgement is the AI pass below; this list is for unambiguous slurs/profanity.
 filter.addWords("bullshit", "dumbass", "fucker");
 
-const { GoogleGenerativeAI } = require("@google/generative-ai");
-
-// Setup AI Access (Reusing the Light Key for efficiency)
-const GOOGLE_KEY_LIGHT = process.env.GOOGLE_GEMINI_KEY_LIGHT;
-const GOOGLE_KEY_MAIN = process.env.GOOGLE_GEMINI_API_KEY;
-
-// Fallback logic matches routes/ai.js
-const apiKey = GOOGLE_KEY_LIGHT || GOOGLE_KEY_MAIN;
-const genAI = apiKey ? new GoogleGenerativeAI(apiKey) : null;
-const MODEL_ID = process.env.GOOGLE_GEMINI_MODEL || "gemini-2.5-flash";
+// AI pass through services/llm.js, on the light key first. Every comment and
+// post waits for it, so it has a short time limit and fails open.
+const llm = require("../services/llm");
 
 /**
  * Moderate content using a hybrid approach:
@@ -75,9 +68,8 @@ async function moderateContent(text, context = {}) {
     }
 
     // 2️⃣ LEVEL 2: AI Context Analysis (If AI is configured)
-    if (genAI) {
+    if (llm.enabled()) {
         try {
-            const model = genAI.getGenerativeModel({ model: MODEL_ID });
 
             // STRICT Prompt for Safety Analysis
             const prompt = `
@@ -98,9 +90,10 @@ async function moderateContent(text, context = {}) {
             }
             `;
 
-            const result = await model.generateContent(prompt);
-            const response = await result.response;
-            let aiText = response.text().trim();
+            const { text: answer } = await llm.generate(prompt, {
+                json: true, light: true, timeoutMs: 6000, budgetMs: 10000, purpose: "moderation",
+            });
+            let aiText = answer.trim();
 
             // Clean up code blocks if present
             aiText = aiText.replace(/```json/g, "").replace(/```/g, "").trim();
