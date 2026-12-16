@@ -1,20 +1,17 @@
 // /routes/ai.js
 const express = require("express");
 const router = express.Router();
-const { GoogleGenerativeAI } = require("@google/generative-ai");
 const Blog = require("../models/blog"); // Import Blog model
+// All Gemini calls: retries, timeouts and a fallback model (services/llm.js).
+const llm = require("../services/llm");
 
-const GOOGLE_API_KEY = process.env.GOOGLE_GEMINI_API_KEY;
-const GOOGLE_KEY_LIGHT = process.env.GOOGLE_GEMINI_KEY_LIGHT; // Secondary Key
-
-const GEMINI_MODEL_ID = process.env.GOOGLE_GEMINI_MODEL || "gemini-2.5-flash";
-
-if (!GOOGLE_API_KEY) {
+if (!process.env.GOOGLE_GEMINI_API_KEY) {
   console.warn("⚠️  GOOGLE_GEMINI_API_KEY is not set. AI blog generation will fail until this is provided.");
 }
 
-const genAI = GOOGLE_API_KEY ? new GoogleGenerativeAI(GOOGLE_API_KEY) : null;
-const genAILight = GOOGLE_KEY_LIGHT ? new GoogleGenerativeAI(GOOGLE_KEY_LIGHT) : (genAI || null); // Fallback to main if missing
+// What the writer is told when every model failed. 429 means the quota for the
+// minute is gone (retrying won't help right now); anything else is "try again".
+const busyStatus = (err) => (err && err.status === 429 ? 429 : 502);
 
 // Per-user, per-feature limits.
 //
@@ -68,12 +65,11 @@ router.post("/generate-blog", aiUnlocked, perUser(4, "rl:ai-blog:"), async (req,
   if (!title && !story) {
     return res.status(400).json({ error: "Add a title or a first paragraph before asking the AI to write." });
   }
-  if (!genAI) {
+  if (!llm.enabled()) {
     return res.status(503).json({ error: "AI writing isn't set up on this server yet." });
   }
 
   try {
-    const model = genAI.getGenerativeModel({ model: GEMINI_MODEL_ID });
 
     const format = [
       "Formatting:",
@@ -104,8 +100,8 @@ router.post("/generate-blog", aiUnlocked, perUser(4, "rl:ai-blog:"), async (req,
           `Title: "${title}". Do not repeat the title at the top; start with the introduction.`,
         ].join("\n");
 
-    const result = await model.generateContent(prompt);
-    const aiText = stripFences(result?.response?.text());
+    const { text } = await llm.generate(prompt, { timeoutMs: 40000, budgetMs: 75000, purpose: "write" });
+    const aiText = stripFences(text);
 
     if (!aiText) {
       return res.status(502).json({ error: "The AI didn't write anything this time. Try again." });
@@ -114,7 +110,7 @@ router.post("/generate-blog", aiUnlocked, perUser(4, "rl:ai-blog:"), async (req,
     res.json({ content: aiText, continued: Boolean(story) });
   } catch (err) {
     console.error("❌ Gemini API Error:", err instanceof Error ? err.message : err);
-    const status = err?.status === 429 ? 429 : 502;
+    const status = busyStatus(err);
     res.status(status).json({
       error: status === 429 ? "The AI is at its limit right now. Try again in a minute." : "The AI couldn't write that. Try again.",
     });
@@ -130,16 +126,15 @@ router.post("/generate-tags", aiUnlocked, perUser(6, "rl:ai-tags:"), async (req,
     return res.status(400).json({ error: "Title is required for tag generation." });
   }
 
-  if (!genAILight) {
+  if (!llm.enabled()) {
     return res.status(500).json({ error: "AI service not configured." });
   }
 
   try {
-    const model = genAILight.getGenerativeModel({ model: GEMINI_MODEL_ID });
     const prompt = `Generate exactly 4 or 5 relevant, comma-separated tags for a blog post titled "${title}"${body ? ` with this content: "${body.substring(0, 500)}..."` : ""}. Return ONLY the tags, no other text. Example: "Tech, AI, Future, Innovation, Coding"`;
 
-    const result = await model.generateContent(prompt);
-    const aiText = result.response.text().trim();
+    const { text } = await llm.generate(prompt, { light: true, timeoutMs: 15000, purpose: "tags" });
+    const aiText = text.trim();
 
     res.json({ tags: aiText });
   } catch (err) {
@@ -156,12 +151,11 @@ router.post("/generate-title", aiUnlocked, perUser(6, "rl:ai-title:"), async (re
   if (body.length < 50) {
     return res.status(400).json({ error: "Write a few sentences first, then ask for titles." });
   }
-  if (!genAI) {
+  if (!llm.enabled()) {
     return res.status(503).json({ error: "AI titles aren't set up on this server yet." });
   }
 
   try {
-    const model = genAI.getGenerativeModel({ model: GEMINI_MODEL_ID });
 
     const prompt = [
       "You are a blog editor. Suggest 5 titles for the post below.",
@@ -173,8 +167,8 @@ router.post("/generate-title", aiUnlocked, perUser(6, "rl:ai-title:"), async (re
       body.slice(0, 2000),
     ].join("\n");
 
-    const result = await model.generateContent(prompt);
-    const text = stripFences(result.response.text());
+    const { text: raw } = await llm.generate(prompt, { timeoutMs: 15000, purpose: "titles" });
+    const text = stripFences(raw);
 
     // Take the array even if the model added words around it.
     let titles = [];
@@ -195,7 +189,7 @@ router.post("/generate-title", aiUnlocked, perUser(6, "rl:ai-title:"), async (re
     return res.json({ titles });
   } catch (error) {
     console.error("AI Title Error:", error);
-    const status = error.status === 429 ? 429 : 502;
+    const status = busyStatus(error);
     const message = status === 429 ? "The AI is at its limit right now. Try again in a minute." : "Couldn't come up with titles. Try again.";
     return res.status(status).json({ error: message });
   }
@@ -230,10 +224,9 @@ router.post("/generate-comment-suggestions", perUser(10, "rl:ai-comments:"), asy
       return res.status(404).json({ error: "Blog not found." });
     }
 
-    if (!genAI) {
+    if (!llm.enabled()) {
       return res.json({ suggestions: ["Great read! 👏", "Thanks for sharing.", "Interesting perspective."] });
     }
-    const model = genAI.getGenerativeModel({ model: GEMINI_MODEL_ID });
 
     const prompt = `
       You are a helpful blog assistant. 
@@ -253,9 +246,9 @@ router.post("/generate-comment-suggestions", perUser(10, "rl:ai-comments:"), asy
       - No intro/outro text. Just the array.
     `;
 
-    const result = await model.generateContent(prompt);
-    const response = await result.response;
-    let text = response.text().trim();
+    // Readers wait on this, and there are good defaults: keep it short.
+    const { text: answer } = await llm.generate(prompt, { light: true, timeoutMs: 8000, budgetMs: 12000, purpose: "comment-ideas" });
+    let text = answer.trim();
 
     // Clean up potential markdown formatting
     text = text.replace(/```json/g, "").replace(/```/g, "").trim();
@@ -281,7 +274,8 @@ router.post("/generate-comment-suggestions", perUser(10, "rl:ai-comments:"), asy
 
     return res.json({ suggestions });
   } catch (error) {
-    console.error("AI Comment Suggestions Error:", error);
+    // Already logged by services/llm.js; the reader just gets the defaults.
+    console.warn("AI comment suggestions unavailable:", error.message);
     // Fallback
     return res.json({ suggestions: ["Great read! 👏", "Thanks for sharing.", "Interesting perspective."] });
   }
