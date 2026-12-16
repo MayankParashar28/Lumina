@@ -33,7 +33,8 @@ const makePost = (author, over = {}) =>
 
 const menuOf = async (user) => {
   const res = await request(ctx.app).get("/about").set("Cookie", authCookie(user));
-  const start = res.text.indexOf('class="dropdown-menu-custom"');
+  const start = res.text.indexOf('id="account-menu"');
+  assert.ok(start > 0, "the account menu is on the page");
   // The menu runs from its container to the Log out link at the bottom.
   const end = res.text.indexOf("</a>", res.text.indexOf("am-foot__link--out", start));
   return res.text.slice(start, end);

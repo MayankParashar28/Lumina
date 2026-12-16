@@ -21,6 +21,7 @@ const PNG = Buffer.from(
 
 let app;
 let uploadedBytes;
+const destroyed = [];
 
 before(() => {
   // Stand in for cloudinary.uploader.upload_stream: a writable that collects the
@@ -43,6 +44,14 @@ before(() => {
       });
     });
     return w;
+  };
+
+  // Undoing an upload (multer calls the engine's _removeFile when a request
+  // fails part way) must reach Cloudinary's destroy.
+  cloudinary.uploader.destroy = (publicId, cb) => {
+    destroyed.push(publicId);
+    cb && cb(null, { result: "ok" });
+    return Promise.resolve({ result: "ok" });
   };
 
   app = express();
@@ -81,4 +90,18 @@ test("a file over the 5MB limit is rejected", async () => {
 
   assert.strictEqual(res.status, 400);
   assert.match(res.body.error, /File too large/i);
+  // Whatever reached Cloudinary before the limit hit is deleted again.
+  assert.deepStrictEqual(destroyed, ["lumina_uploads/test"]);
+});
+
+test("a failing cleanup can't crash the server", async () => {
+  const { storage } = require("../config/cloudConfig");
+  const real = cloudinary.uploader.destroy;
+  cloudinary.uploader.destroy = () => { throw new Error("Must supply api_key"); };
+  try {
+    await new Promise((resolve, reject) =>
+      storage._removeFile({}, { filename: "lumina_uploads/x" }, (err) => (err ? reject(err) : resolve())));
+  } finally {
+    cloudinary.uploader.destroy = real;
+  }
 });

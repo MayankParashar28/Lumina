@@ -237,6 +237,7 @@ test("saving one switch does not clobber the others", async () => {
   assert.deepEqual(res.body.prefs, {
     emailOnNewPost: false,
     emailOnComment: false,
+    emailOnNewsletter: true,
     emailOnFollow: true,
     emailOnWeeklyDigest: true,
   });
