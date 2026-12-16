@@ -106,9 +106,9 @@ claude mcp add --transport http lumina https://llumina.online/mcp --header "Auth
 
 | Scope | Tools |
 |---|---|
-| Read (always) | `search_posts`, `read_post`, `get_my_profile`, `get_my_stats`, `list_drafts`, `read_draft` |
+| Read (always) | `search_posts`, `read_post`, `get_my_profile`, `get_my_stats`, `list_drafts`, `read_draft`, `list_comments` |
 | Write drafts (default) | `create_draft` (Markdown or HTML), `update_draft`, `add_image_from_url`, `generate_cover` |
-| Publish (opt-in, verified email) | `publish_draft` (now or scheduled) |
+| Publish (opt-in, verified email) | `publish_draft` (now or scheduled), `reply_to_comment` (public reply, labelled "via AI agent", 20 an hour) |
 
 - Agents get the same rules as the editor: the sanitiser, moderation, covers copied to Cloudinary, and for publishing the cover, category, tag and 50-word checks, one post every 10 minutes and five an hour.
 - An agent only sees the tools its token allows, and can only change its writer's drafts, never live posts.

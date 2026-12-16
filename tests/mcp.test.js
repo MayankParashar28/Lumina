@@ -106,6 +106,9 @@ test("scopes build on each other, and decide which tools an agent sees", async (
   assert.ok(drafts.includes("create_draft") && drafts.includes("generate_cover"));
   assert.ok(!drafts.includes("publish_draft"));
   assert.ok((await names(["publish"])).includes("publish_draft"));
+  assert.ok(read.includes("list_comments") && !read.includes("reply_to_comment"));
+  assert.ok(!drafts.includes("reply_to_comment"), "a public reply is not a draft");
+  assert.ok((await names(["publish"])).includes("reply_to_comment"));
 });
 
 // ── drafts ──────────────────────────────────────────────────────────────────
@@ -222,6 +225,50 @@ test("read tools: search, read, profile and stats", async () => {
   assert.equal(me.data.publishedPosts, 1);
   const stats = await call(client, "get_my_stats");
   assert.equal(stats.data[0].views, 7);
+  await client.close();
+});
+
+// ── comments ────────────────────────────────────────────────────────────────
+
+test("comments: list what readers said, reply in the writer's name, only on their own posts", async () => {
+  const Comment = require("../models/comment");
+  const writer = await makeUser();
+  const reader = await makeUser();
+  const post = await ctx.Blog.create({ title: "Tides", body: `<p>${LONG}</p>`, category: "Travel", status: "published", createdBy: writer._id });
+  const other = await ctx.Blog.create({ title: "Not yours", body: `<p>${LONG}</p>`, category: "Travel", status: "published", createdBy: reader._id });
+  const asked = await Comment.create({ content: "Where was this taken?", blogId: post._id, createdBy: reader._id });
+  const elsewhere = await Comment.create({ content: "On someone else's post", blogId: other._id, createdBy: writer._id });
+
+  const { token } = await agentTokens.createToken(writer._id, { name: "Replier", scopes: ["publish"] });
+  const client = await connect(token);
+
+  const list = await call(client, "list_comments", { unansweredOnly: true });
+  assert.equal(list.data.comments.length, 1);
+  assert.equal(list.data.comments[0].id, String(asked._id));
+  assert.equal(list.data.comments[0].from, reader.fullName);
+  assert.equal(list.data.comments[0].post.title, "Tides");
+
+  const sent = await call(client, "reply_to_comment", { commentId: String(asked._id), content: "Northumberland, at low tide." });
+  assert.equal(sent.error, false, sent.text);
+  const reply = await Comment.findById(sent.data.replyId).lean();
+  assert.equal(String(reply.parentId), String(asked._id));
+  assert.equal(String(reply.createdBy), String(writer._id));
+  assert.equal(reply.viaAgent, true);
+  assert.ok(await ctx.Notification.exists({ userId: reader._id, type: "reply" }), "the reader is told");
+
+  // Answered now, and the post page labels it.
+  assert.equal((await call(client, "list_comments", { unansweredOnly: true })).data.comments.length, 0);
+  const slug = (await ctx.Blog.findById(post._id).lean()).slug;
+  const page = await request(ctx.app).get(`/blog/${slug}`).set("Cookie", authCookie(reader));
+  assert.match(page.text, /via AI agent/);
+
+  // Not on other people's posts, and not abuse.
+  const notMine = await call(client, "reply_to_comment", { commentId: String(elsewhere._id), content: "hi" });
+  assert.equal(notMine.error, true);
+  assert.match(notMine.text, /No comment with that id on your posts/);
+  const threat = await call(client, "reply_to_comment", { commentId: String(asked._id), content: "I will find you." });
+  assert.equal(threat.error, true);
+  assert.match(threat.text, /Reply not posted/);
   await client.close();
 });
 
