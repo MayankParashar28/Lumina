@@ -135,3 +135,25 @@ test("the progress page lists every earned feature with what's left", async () =
   }
   assert.match(res.text, /0 \/ 10/, "follower progress for email");
 });
+
+test("the menu is grouped, marks the current page, and keeps Log out apart", async () => {
+  const member = await makeUser();
+  const res = await request(ctx.app).get("/user/bookmarks").set("Cookie", authCookie(member));
+  const start = res.text.indexOf('id="account-menu"');
+  const menu = res.text.slice(start, res.text.indexOf("</a>", res.text.indexOf("am-foot__link--out", start)));
+
+  // Reading and Account always have something; Writing is hidden until earned.
+  assert.match(menu, /am-group__label[^>]*>Reading</);
+  assert.match(menu, /am-group__label[^>]*>Account</);
+  assert.doesNotMatch(menu, /am-group__label[^>]*>Writing</);
+
+  // Only the page being viewed is marked.
+  assert.equal((menu.match(/aria-current="page"/g) || []).length, 1);
+  assert.match(menu, /href="\/user\/bookmarks" class="am-item" aria-current="page"/);
+
+  // Settings and AI agents are menu items now; Log out is alone in the footer.
+  assert.match(menu, /href="\/user\/email-preferences" class="am-item"/);
+  assert.match(menu, /href="\/user\/agents" class="am-item"/);
+  const foot = menu.slice(menu.indexOf('class="am-foot"'));
+  assert.equal((foot.match(/<a /g) || []).length, 1);
+});

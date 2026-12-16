@@ -2,10 +2,11 @@
 
 /* ---- Account menu (profile dropdown) ---- */
 .dropdown-menu-custom.account-menu {
-    width: 288px;
+    width: 300px;
     min-width: 0;
-    padding: 6px;
-    border-radius: 14px;
+    padding: 8px;
+    border-radius: 16px;
+    border: 1px solid var(--border-color, #e5e7eb);
     /* Always fits the screen; scrolls inside if a member has everything. */
     max-height: calc(100vh - 96px);
     max-height: calc(100dvh - 96px);
@@ -13,25 +14,46 @@
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: thin;
-    box-shadow: 0 12px 40px rgba(17, 24, 39, 0.14), 0 2px 6px rgba(17, 24, 39, 0.06);
-    transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s;
+    box-shadow: 0 16px 48px rgba(17, 24, 39, 0.16), 0 2px 6px rgba(17, 24, 39, 0.06);
+    transform-origin: top right;
+    transform: translateY(-4px) scale(0.98);
+    transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s;
+}
+
+.dropdown-menu-custom.account-menu.active {
+    transform: none;
+    /* Visible at once when opening, so keyboard focus can move straight in;
+       closing still fades out. */
+    transition-property: opacity, transform;
+}
+
+/* Profile row, with a compact Write button beside it. */
+.am-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 8px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--border-color, #e5e7eb);
 }
 
 .am-head {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 10px;
-    border-radius: 10px;
+    flex: 1;
+    min-width: 0;
+    padding: 8px;
+    border-radius: 12px;
     color: var(--text-color, #111827);
     text-decoration: none;
 }
 
-.am-head:hover { background: var(--accent-gray, #f5f5f5); }
+.am-head:hover { background: var(--accent-gray, #f5f5f5); color: var(--text-color, #111827); }
 
 .am-head__avatar {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
     object-fit: cover;
     flex-shrink: 0;
@@ -43,7 +65,7 @@
 .am-head__name {
     font-weight: 700;
     font-size: 0.95rem;
-    line-height: 1.25;
+    line-height: 1.3;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -52,28 +74,48 @@
 .am-head__sub { font-size: 0.78rem; color: #6b7280; }
 
 .am-badge {
-    flex-shrink: 0;
-    padding: 2px 8px;
+    display: inline-block;
+    vertical-align: 1px;
+    margin-left: 4px;
+    padding: 1px 7px;
     border-radius: 999px;
     background: #eef2ff;
     color: #4338ca;
-    font-size: 0.68rem;
+    font-size: 0.66rem;
     font-weight: 700;
     letter-spacing: 0.02em;
 }
 
+.am-write {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 999px;
+    background: #111827;
+    color: #fff;
+    font-weight: 600;
+    font-size: 0.82rem;
+    text-decoration: none;
+}
+
+.am-write:hover { background: #000; color: #fff; }
+.am-write > i { font-size: 0.78rem; }
+
 .am-start {
     display: block;
-    margin: 2px 4px 6px;
+    margin: 6px 0;
     padding: 10px 12px;
-    border-radius: 10px;
+    border-radius: 12px;
     background: #f9fafb;
     border: 1px solid #f3f4f6;
     color: var(--text-color, #111827);
     text-decoration: none;
 }
 
-.am-start:hover { border-color: #e5e7eb; }
+.am-start:hover { border-color: #e5e7eb; color: var(--text-color, #111827); }
 .am-start__row { display: flex; justify-content: space-between; align-items: baseline; }
 .am-start__title { font-weight: 700; font-size: 0.82rem; }
 .am-start__count { font-size: 0.75rem; color: #6b7280; }
@@ -91,34 +133,30 @@
 
 .am-bar > span { display: block; height: 100%; border-radius: 999px; background: #10b981; }
 
-.am-write {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    margin: 4px 4px 6px;
-    min-height: 40px;
-    border-radius: 10px;
-    background: #111827;
-    color: #fff;
-    font-weight: 600;
-    font-size: 0.88rem;
-    text-decoration: none;
-}
-
-.am-write:hover { background: #000; color: #fff; }
-
 .am-list { display: flex; flex-direction: column; }
 
+.am-group { display: flex; flex-direction: column; padding: 4px 0; }
+.am-group + .am-group { border-top: 1px solid var(--border-color, #e5e7eb); }
+
+.am-group__label {
+    padding: 6px 10px 4px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #9ca3af;
+}
+
 .am-item {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 12px;
-    min-height: 38px;
+    min-height: 40px;
     padding: 0 10px;
-    border-radius: 8px;
+    border-radius: 10px;
     color: var(--text-color, #111827);
-    font-size: 0.88rem;
+    font-size: 0.9rem;
     text-decoration: none;
 }
 
@@ -130,8 +168,13 @@
     flex-shrink: 0;
 }
 
-.am-item:hover { background: var(--accent-gray, #f5f5f5); }
+.am-item:hover { background: var(--accent-gray, #f5f5f5); color: var(--text-color, #111827); }
 .am-item:hover > i { color: var(--text-color, #111827); }
+
+/* The page the reader is on. */
+.am-item[aria-current="page"] { background: #f3f4f6; font-weight: 600; }
+.am-item[aria-current="page"] > i { color: var(--text-color, #111827); }
+.am-head[aria-current="page"] { background: #f3f4f6; }
 
 .am-new {
     margin-left: auto;
@@ -143,26 +186,19 @@
     font-weight: 700;
 }
 
-.am-divider {
-    display: block;
-    height: 1px;
-    margin: 5px 10px;
-    background: var(--border-color, #e5e7eb);
-}
-
 .am-unlock {
     display: flex;
     align-items: center;
     gap: 12px;
-    margin: 6px 4px 2px;
+    margin: 4px 0;
     padding: 9px 10px;
-    border-radius: 10px;
+    border-radius: 12px;
     border: 1px dashed #d1d5db;
     color: var(--text-color, #111827);
     text-decoration: none;
 }
 
-.am-unlock:hover { border-color: #9ca3af; background: #fafafa; }
+.am-unlock:hover { border-color: #9ca3af; background: #fafafa; color: var(--text-color, #111827); }
 .am-unlock > .fa-lock { width: 18px; text-align: center; color: #9ca3af; font-size: 0.85rem; }
 .am-unlock__text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .am-unlock__title { font-size: 0.85rem; font-weight: 600; }
@@ -177,29 +213,30 @@
 
 .am-chev { font-size: 0.7rem; color: #9ca3af; }
 
+/* Log out sits on its own, apart from the settings it used to share a row with. */
 .am-foot {
-    display: flex;
-    gap: 4px;
-    margin-top: 6px;
-    padding-top: 6px;
+    /* Pinned to the bottom when the menu has to scroll, so Log out is always in reach. */
+    position: sticky;
+    bottom: -8px;
+    margin: 4px -8px -8px;
+    padding: 4px 8px 8px;
     border-top: 1px solid var(--border-color, #e5e7eb);
+    background: var(--bg-color, #fff);
 }
 
 .am-foot__link {
-    flex: 1;
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 38px;
-    border-radius: 8px;
+    gap: 12px;
+    min-height: 40px;
+    padding: 0 10px;
+    border-radius: 10px;
     color: #4b5563;
-    font-size: 0.82rem;
-    font-weight: 500;
+    font-size: 0.9rem;
     text-decoration: none;
-    white-space: nowrap;
 }
 
+.am-foot__link > i { width: 18px; text-align: center; font-size: 0.9rem; }
 .am-foot__link:hover { background: var(--accent-gray, #f5f5f5); color: var(--text-color, #111827); }
 .am-foot__link--out:hover { background: #fef2f2; color: #b91c1c; }
 
@@ -209,13 +246,43 @@
     outline-offset: 2px;
 }
 
-/* Small phones: a little narrower, never wider than the screen. */
-@media (max-width: 380px) {
-    .dropdown-menu-custom.account-menu { width: calc(100vw - 24px); }
+/* Phones: the menu spans the navbar's width as one panel, the page behind is
+   dimmed, and the page stops scrolling underneath. The navbar has a transform,
+   which makes it the containing block for anything inside it, so the panel is
+   placed against the navbar and the dimming is drawn by <body> instead. */
+@media (max-width: 640px) {
+    .floating-nav .profile-dropdown { position: static; }
+
+    .dropdown-menu-custom.account-menu {
+        left: 0;
+        right: 0;
+        width: auto;
+        top: calc(100% + 8px);
+        max-height: calc(100dvh - 110px);
+        transform-origin: top center;
+    }
+
+    html.am-open { overflow: hidden; }
+
+    html.am-open body::after {
+        content: "";
+        position: fixed;
+        inset: 0;
+        z-index: 999; /* just under the navbar (1000) */
+        background: rgba(17, 24, 39, 0.32);
+        animation: am-dim 0.16s ease;
+    }
+
+    .am-item,
+    .am-foot__link { min-height: 44px; }
 }
 
+@keyframes am-dim { from { opacity: 0; } }
+
 @media (prefers-reduced-motion: reduce) {
-    .dropdown-menu-custom.account-menu { transition: none; }
+    .dropdown-menu-custom.account-menu,
+    .dropdown-menu-custom.account-menu.active { transition: none; transform: none; }
+    html.am-open body::after { animation: none; }
 }
 
 /* ---- Locked page + progress page ---- */
