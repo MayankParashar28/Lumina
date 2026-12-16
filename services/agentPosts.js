@@ -350,6 +350,147 @@ async function publishDraft(user, agent, { id, publishAt }) {
   return { ...summary(b), url: when ? undefined : postUrl(b) };
 }
 
+// ── comments on the writer's own posts ─────────────────────────────────────
+
+const AGENT_REPLIES_PER_HOUR = 20;
+const MAX_REPLY = 2000;
+
+// Readers' comments on this writer's live posts, newest first, with whether
+// the writer has already answered each one.
+async function listComments(user, { postId, unansweredOnly = false, limit = 20 } = {}) {
+  const Comment = require("../models/comment");
+  const postFilter = { createdBy: user._id, status: { $ne: "draft" } };
+  if (postId) {
+    const key = String(postId).trim();
+    Object.assign(postFilter, isObjectIdParam(key) ? { _id: key } : { slug: key });
+  }
+  const posts = await Blog.find(postFilter).select("title slug").lean();
+  if (postId && !posts.length) throw new AgentError("None of your published posts has that id or slug.");
+  if (!posts.length) return { comments: [] };
+  const byPost = new Map(posts.map((b) => [String(b._id), b]));
+
+  const n = Math.min(Math.max(Number(limit) || 20, 1), 50);
+  const found = await Comment.find({
+    blogId: { $in: posts.map((b) => b._id) },
+    createdBy: { $ne: user._id },
+    isDeleted: { $ne: true },
+  })
+    .sort({ createdAt: -1 })
+    .limit(unansweredOnly ? 200 : n)
+    .populate("createdBy", "fullName")
+    .lean();
+
+  const answered = new Set(
+    (await Comment.find({ parentId: { $in: found.map((c) => c._id) }, createdBy: user._id, isDeleted: { $ne: true } })
+      .select("parentId")
+      .lean()).map((r) => String(r.parentId))
+  );
+
+  const comments = found
+    .map((c) => {
+      const post = byPost.get(String(c.blogId));
+      return {
+        id: String(c._id),
+        post: { id: String(post._id), title: post.title, url: postUrl(post) },
+        from: c.createdBy ? c.createdBy.fullName : "Unknown reader",
+        text: String(c.content || "").slice(0, 1000),
+        isReply: !!c.parentId,
+        answered: answered.has(String(c._id)),
+        at: c.createdAt,
+        url: `${postUrl(post)}#comment-${c._id}`,
+      };
+    })
+    .filter((c) => !unansweredOnly || !c.answered)
+    .slice(0, n);
+  return { comments };
+}
+
+// A public reply, in the writer's name, to a comment on one of their posts.
+// Same checks as a reply typed on the post page (moderation, risk scoring),
+// the same notification and email to the commenter, and labelled for readers.
+async function replyToComment(user, agent, { commentId, content }) {
+  const Comment = require("../models/comment");
+  const Notification = require("../models/Notification");
+  const AgentAction = require("../models/agentAction");
+  const { assessComment, logDecision } = require("./ml/moderation");
+
+  const text = String(content || "").trim();
+  if (!text) throw new AgentError("Write something to reply with.");
+  if (text.length > MAX_REPLY) throw new AgentError(`Keep replies under ${MAX_REPLY} characters.`);
+  if (!isObjectIdParam(String(commentId || ""))) throw new AgentError("No comment has that id.");
+
+  const parent = await Comment.findOne({ _id: commentId, isDeleted: { $ne: true } }).populate("blogId", "title slug createdBy status");
+  if (!parent || !parent.blogId || String(parent.blogId.createdBy) !== String(user._id)) {
+    throw new AgentError("No comment with that id on your posts. Use list_comments to find one.");
+  }
+
+  const recent = await AgentAction.countDocuments({
+    user: user._id, tool: "reply_to_comment", ok: true, at: { $gte: new Date(Date.now() - 60 * 60 * 1000) },
+  });
+  if (recent >= AGENT_REPLIES_PER_HOUR) {
+    throw new AgentError(`An agent can post up to ${AGENT_REPLIES_PER_HOUR} replies an hour. Try again later.`);
+  }
+
+  const verdict = await moderateContent(text, { userId: user._id });
+  if (!verdict.safe) throw new AgentError(`Reply not posted: ${verdict.reason}`);
+  const risk = await assessComment(user, text);
+  if (risk.level === "block") {
+    logDecision({ user, content: text, risk, action: "BLOCKED", ip: "agent" });
+    throw new AgentError(`Reply not posted: it looks like spam or abuse (${risk.reasons.slice(0, 2).join(", ").toLowerCase()}).`);
+  }
+
+  const reply = await Comment.create({
+    content: text,
+    blogId: parent.blogId._id,
+    createdBy: user._id,
+    parentId: parent._id,
+    depth: (parent.depth || 1) + 1,
+    viaAgent: true,
+  });
+  if (risk.level === "review") {
+    logDecision({ user, content: text, risk, action: "FLAGGED", ip: "agent", commentId: reply._id, blogId: parent.blogId._id });
+  }
+
+  const post = parent.blogId;
+  if (String(parent.createdBy) !== String(user._id)) {
+    Notification.create({
+      userId: parent.createdBy,
+      senderId: user._id,
+      message: `${user.fullName} replied: "${text.slice(0, 200)}"`,
+      type: "reply",
+      blogId: post._id,
+      targetUrl: `/blog/${post._id}#comment-${reply._id}`,
+      read: false,
+    }).catch(() => {});
+    try {
+      const { notifyByEmail, baseUrl } = require("./notifyEmail");
+      const { sendCommentEmail } = require("./emailService");
+      notifyByEmail({
+        kind: "comment",
+        recipientId: parent.createdBy,
+        senderId: user._id,
+        build: (unsubscribeUrl) => ({
+          kind: "reply",
+          senderName: user.fullName,
+          postTitle: post.title,
+          comment: text,
+          url: `${baseUrl()}/blog/${post.slug || post._id}#comment-${reply._id}`,
+          unsubscribeUrl,
+        }),
+        send: sendCommentEmail,
+      });
+    } catch (_) { /* email is best effort, as on the post page */ }
+  }
+  pageCache.bustBlog(String(post._id), post.slug);
+
+  return {
+    replyId: String(reply._id),
+    post: post.title,
+    url: `${postUrl(post)}#comment-${reply._id}`,
+    heldForReview: risk.level === "review",
+  };
+}
+
 module.exports = {
   AgentError,
   CATEGORIES,
@@ -365,4 +506,6 @@ module.exports = {
   addImageFromUrl,
   generateCover,
   publishDraft,
+  listComments,
+  replyToComment,
 };

@@ -2081,3 +2081,17 @@ body {
         gap: 0.15rem;
     }
 }
+
+/* A reply an AI agent posted for the writer (services/agentPosts.js). */
+.agent-badge {
+    font-size: 0.65rem;
+    font-weight: 700;
+    padding: 0.15rem 0.5rem;
+    border-radius: 20px;
+    margin-left: 0.4rem;
+    background: #e0e7ff;
+    color: #3730a3;
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+}

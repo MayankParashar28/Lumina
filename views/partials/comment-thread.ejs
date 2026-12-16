@@ -31,6 +31,9 @@
                 <% if (comment.createdBy && blog.createdBy && String(comment.createdBy._id) === String(blog.createdBy._id)) { %>
                     <span class="author-badge">Author</span>
                 <% } %>
+                <% if (comment.viaAgent) { %>
+                    <span class="agent-badge" title="Written with the help of an AI agent">via AI agent</span>
+                <% } %>
                 <span class="comment-dot">·</span>
                 <span class="comment-date">
                     <%= moment(comment.createdAt).fromNow() %>

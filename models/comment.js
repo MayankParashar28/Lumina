@@ -35,6 +35,11 @@ const commentSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    // Posted by an AI agent the writer connected (services/agentPosts.js).
+    viaAgent: {
+      type: Boolean,
+      default: false,
+    },
   },
   { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }
 );

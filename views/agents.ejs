@@ -84,7 +84,7 @@
                         <label class="ag-scope">
                             <input type="checkbox" name="scopes" value="read" checked disabled>
                             <input type="hidden" name="scopes" value="read">
-                            <span><strong>Read</strong>: search and read posts, your drafts and your stats.</span>
+                            <span><strong>Read</strong>: search and read posts, your drafts, your stats and comments on your posts.</span>
                         </label>
                         <label class="ag-scope">
                             <input type="checkbox" name="scopes" value="drafts" checked>
@@ -92,8 +92,8 @@
                         </label>
                         <label class="ag-scope <%= canPublish ? '' : 'is-off' %>">
                             <input type="checkbox" name="scopes" value="publish" <%= canPublish ? '' : 'disabled' %>>
-                            <span><strong>Publish</strong>: take a draft live without you. The same rules as the editor apply,
-                                and the post says it was published by an agent.
+                            <span><strong>Publish</strong>: take a draft live and reply to comments without you. The same rules as the editor apply,
+                                and readers see an agent was involved.
                                 <% if (!canPublish) { %><em>Verify your email to allow this.</em><% } %></span>
                         </label>
                     </fieldset>

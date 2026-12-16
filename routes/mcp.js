@@ -26,7 +26,9 @@ Write posts as drafts with create_draft (Markdown is fine), then improve them wi
 Add pictures with add_image_from_url (it copies them to Lumina) and a cover with coverImageUrl or generate_cover.
 To publish, a draft needs a title, a category, at least one tag, a cover and ${50}+ words.
 If publish_draft isn't listed, this token can't publish: tell the writer the draft is ready at its editUrl.
-Lumina allows one post every 10 minutes. Published posts show that an AI agent was involved.`;
+Lumina allows one post every 10 minutes. Published posts show that an AI agent was involved.
+list_comments shows what readers said on the writer's posts. reply_to_comment posts a public reply in the writer's name,
+so draft the reply for the writer to approve unless they asked you to answer directly.`;
 
 // ── auth ────────────────────────────────────────────────────────────────────
 
@@ -120,6 +122,11 @@ function buildServer({ user, token }) {
     { limit: z.number().int().min(1).max(50).optional() }, (a) => posts.listDrafts(user, a));
   tool("read_draft", "read", "Read one of the writer's drafts, as text and HTML.",
     { id }, (a) => posts.readDraft(user, a));
+  tool("list_comments", "read", "Readers' comments on the writer's published posts, newest first, with whether the writer has answered each one.",
+    { postId: z.string().optional().describe("Only this post (id or slug)"),
+      unansweredOnly: z.boolean().optional().describe("Only comments the writer hasn't replied to"),
+      limit: z.number().int().min(1).max(50).optional() },
+    (a) => posts.listComments(user, a));
 
   // drafts
   tool("create_draft", "drafts", "Create a new draft. It is not published.",
@@ -143,6 +150,9 @@ function buildServer({ user, token }) {
   tool("publish_draft", "publish", "Publish a draft now, or schedule it with publishAt. Needs a title, category, tag, cover and 50+ words.",
     { id, publishAt: z.string().optional().describe("ISO date and time to schedule, e.g. 2026-12-20T09:00:00Z") },
     (a) => posts.publishDraft(user, agent, a), titleOf);
+  tool("reply_to_comment", "publish", "Reply publicly, in the writer's name, to a reader's comment on one of their posts. Readers see it was written with an AI agent. Plain text, up to 2000 characters.",
+    { commentId: z.string().describe("A comment id from list_comments"), content: z.string().min(1).max(2000) },
+    (a) => posts.replyToComment(user, agent, a), (a, out) => `on "${(out && out.post) || "a post"}"`);
 
   return server;
 }
