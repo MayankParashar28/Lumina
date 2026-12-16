@@ -36,11 +36,20 @@ function createCloudinaryStorage(params = {}) {
             file.stream.on('error', cb);
             file.stream.pipe(uploadStream);
         },
+        // multer calls this to undo an upload when the request fails part way
+        // (a file over the size limit, for one). Cleanup must never take the
+        // process down: a throw here is outside any request handler, so a
+        // misconfigured or unreachable Cloudinary is logged and ignored.
         _removeFile(req, file, cb) {
-            if (file && file.filename) {
-                cloudinary.uploader.destroy(file.filename, () => cb(null));
-            } else {
-                cb(null);
+            if (!file || !file.filename) return cb(null);
+            let done = false;
+            const finish = () => { if (!done) { done = true; cb(null); } };
+            try {
+                const pending = cloudinary.uploader.destroy(file.filename, finish);
+                if (pending && typeof pending.catch === 'function') pending.catch(finish);
+            } catch (err) {
+                console.error('Cloudinary cleanup failed:', err.message);
+                finish();
             }
         },
     };

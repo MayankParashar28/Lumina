@@ -208,6 +208,17 @@ test("link spam and duplicates are blocked; hostility is held", () => {
   assert.equal(threat.level, "block");
 });
 
+test("rudeness alone is held even from a brand-new, unverified account", () => {
+  // Several insult patterns plus a new account used to add up to "block".
+  for (const age of [0, 3, 30]) {
+    const r = scoreComment({ text: "You're an idiot, shut up, nobody asked.", accountAgeDays: age, isVerified: age > 0 });
+    assert.equal(r.level, "review", `account ${age} days old`);
+  }
+  // Rudeness that also carries spam signals is still blocked.
+  const both = scoreComment({ text: "You're an idiot, buy cheap followers at www.spam.xyz", accountAgeDays: 0 });
+  assert.equal(both.level, "block");
+});
+
 test("account risk flags bot-like behaviour only", () => {
   assert.equal(scoreAccount({}).level, "low");
   const bot = scoreAccount({ accountAgeDays: 0, isVerified: false, followsLastHour: 120, duplicateComments: 6, linkCommentsLastDay: 8 });

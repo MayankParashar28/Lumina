@@ -120,7 +120,12 @@ function scoreComment({ text = "", accountAgeDays = 365, isVerified = true, rece
   // normal is fine.
   if (!links.length && !spamHits && !hostileHits && !duplicateCount) x = Math.min(x, -1.5);
 
-  const score = Math.round(squash(x) * 100) / 100;
+  let score = Math.round(squash(x) * 100) / 100;
+  // Rudeness alone, however strong and however new the account, is held for a
+  // human, never refused: only threats, or rudeness together with spam
+  // signals (links, promotional wording, repeats), are blocked outright.
+  const rudeOnly = insultHits && !threatHits && !links.length && !spamHits && !duplicateCount;
+  if (rudeOnly) score = Math.min(score, 0.84);
   const level = score >= 0.85 ? "block" : score >= 0.5 ? "review" : "low";
   return { score, level, reasons };
 }
