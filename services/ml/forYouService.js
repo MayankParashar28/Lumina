@@ -13,7 +13,7 @@ const WINDOW_DAYS = 120;
 const CANDIDATE_DAYS = 120;
 const MAX_CANDIDATES = 2000;
 
-async function recommendForUser(user, { limit = 10 } = {}) {
+async function computeForUser(user, { limit = 10 } = {}) {
   try {
     const uid = user._id;
     const since = new Date(Date.now() - WINDOW_DAYS * 864e5);
@@ -110,4 +110,27 @@ async function recommendForUser(user, { limit = 10 } = {}) {
   }
 }
 
-module.exports = { recommendForUser };
+// ⚡ Each reader's list is kept for two minutes.
+//
+// Building it is four round trips to Atlas one after another (signals, their
+// vectors, candidates, then the ranked posts), on every signed-in visit to the
+// home page. Two minutes behind is invisible for a recommendation list, and the
+// in-flight promise is shared so two quick reloads do not both build it.
+const CACHE_MS = 2 * 60 * 1000;
+const cache = new Map(); // `${userId}:${limit}` -> { at, promise }
+
+function recommendForUser(user, opts = {}) {
+  const key = `${user._id}:${opts.limit || 10}`;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.promise;
+  const promise = computeForUser(user, opts);
+  cache.set(key, { at: Date.now(), promise });
+  // An empty answer is kept too: it still took the same round trips to reach,
+  // and the home page falls back to the normal feed for it.
+  if (cache.size > 5000) cache.delete(cache.keys().next().value);
+  return promise;
+}
+
+const _clearCache = () => cache.clear();
+
+module.exports = { recommendForUser, _clearCache };

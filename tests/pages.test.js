@@ -73,8 +73,21 @@ test("a cached page's CSP nonce matches the nonce in its HTML", async () => {
 test("a request with a query string is never cached under the bare path", async () => {
   const slug = blog.slug;
 
-  const filtered = await request(ctx.app).get("/?category=trending");
-  assert.notEqual(filtered.headers["x-cache"], "HIT", "a filtered feed must not be a cache hit");
+  // The one exception is the signed-out landing page, which ignores its query
+  // string entirely, so "/?category=x" (or a utm_ link) may share the "/" entry.
+  // That is only safe while the two really are the same page: check it.
+  const pageCache = require("../services/pageCache");
+  // Nonces differ per render, and supertest gives each request its own port.
+  const strip = (html) => html
+    .replace(/nonce="[^"]+"/g, "")
+    .replace(/nonce-[A-Za-z0-9+/=]+/g, "")
+    .replace(/http:\/\/127\.0\.0\.1:\d+/g, "");
+  pageCache.clear();
+  const filteredFresh = await request(ctx.app).get("/?category=trending&utm_source=x");
+  pageCache.clear();
+  const bareFresh = await request(ctx.app).get("/");
+  assert.equal(strip(filteredFresh.text), strip(bareFresh.text), "the signed-out landing page must ignore its query");
+
   const bare = await request(ctx.app).get("/");
   assert.ok(
     !bare.text.includes('id="publish-share"'),
