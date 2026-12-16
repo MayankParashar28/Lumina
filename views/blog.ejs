@@ -308,7 +308,7 @@
                     </div>
 
                     <!-- Sanitizer -->
-                    <script nonce="<%= cspNonce %>" src="/vendor/dompurify/purify.js"></script>
+                    <script nonce="<%= cspNonce %>" src="/vendor/dompurify/purify.min.js"></script>
                     <script nonce="<%= cspNonce %>">
                         document.addEventListener("DOMContentLoaded", function () {
                             const rawContent = document.getElementById("raw-content").textContent; // Get escaped HTML source
@@ -945,7 +945,8 @@
         <%- include('./partials/footer') %>
             <!-- ⚡ Socket.io Real-time Comments (only when a real-time host is available) -->
             <% if (locals.realtimeEnabled) { %>
-            <script nonce="<%= cspNonce %>" src="https://cdn.jsdelivr.net/npm/socket.io-client@4.8.1/dist/socket.io.min.js"></script>
+            <%# The socket.io client is already loaded by partials/nav. Loading it a
+                second time here cost every reader another 50KB and a blocking script. %>
             <script nonce="<%= cspNonce %>">
                 (() => {
                     if (typeof io !== "function") return;

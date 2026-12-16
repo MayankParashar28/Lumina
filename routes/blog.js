@@ -509,8 +509,8 @@ router.get("/:idOrSlug", async (req, res) => {
     // SEO: the author's own meta description wins; fall back to the opening of
     // the body, which is what every post got before the field existed.
     const plainText = blog.body.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
-    const metaDescription = blog.metaDescription
-      || (plainText.length > 150 ? plainText.substring(0, 150) + "..." : plainText);
+    const { shareImage, excerpt } = require("../services/imageHelper");
+    const metaDescription = blog.metaDescription || excerpt(plainText);
 
     // The canonical URL is the slug form. index.js defaults canonicalPath to
     // req.path, which is already this value; setting it explicitly is what keeps
@@ -575,7 +575,50 @@ router.get("/:idOrSlug", async (req, res) => {
       // Set by the publish redirect; views/blog.ejs shows the share panel once.
       justPublished: req.query.published === "1",
       shareUrl: `${shareOrigin}${canonicalPath}`,
-      ogImage: blog.coverImageURL,
+      ...(() => {
+        // Link previews and search results. og:type "article" plus the article
+        // tags tell Facebook, LinkedIn and Slack this is a post with an author and
+        // a date; the JSON-LD tells Google the same, which is what makes a post
+        // eligible for the article result with a picture and date.
+        const img = shareImage(blog.coverImageURL);
+        const url = `${shareOrigin}${canonicalPath}`;
+        const published = blog.createdAt ? new Date(blog.createdAt).toISOString() : undefined;
+        const modified = blog.updatedAt ? new Date(blog.updatedAt).toISOString() : published;
+        const authorName = blog.createdBy ? blog.createdBy.fullName : undefined;
+        return {
+          ogType: "article",
+          ogImage: img && img.url,
+          ogImageWidth: img && img.width,
+          ogImageHeight: img && img.height,
+          metaAuthor: authorName,
+          articleMeta: {
+            published,
+            modified,
+            section: blog.category || undefined,
+            tags: (blog.tags || []).filter(Boolean).slice(0, 6),
+          },
+          jsonLd: {
+            "@context": "https://schema.org",
+            "@type": "BlogPosting",
+            headline: String(blog.title || "").slice(0, 110),
+            description: metaDescription,
+            image: img ? [img.url] : undefined,
+            datePublished: published,
+            dateModified: modified,
+            author: authorName
+              ? { "@type": "Person", name: authorName, url: `${shareOrigin}/user/profile/${blog.createdBy._id}` }
+              : undefined,
+            publisher: {
+              "@type": "Organization",
+              name: "Lumina",
+              logo: { "@type": "ImageObject", url: `${shareOrigin}/apple-touch-icon.png` },
+            },
+            mainEntityOfPage: { "@type": "WebPage", "@id": url },
+            articleSection: blog.category || undefined,
+            keywords: (blog.tags || []).filter(Boolean).join(", ") || undefined,
+          },
+        };
+      })(),
       user: req.user || null,
       blog,
       comments,

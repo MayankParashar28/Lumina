@@ -3,7 +3,7 @@ Allow: /
 Disallow: /admin
 Disallow: /user/signin
 Disallow: /user/signup
-Disallow: /user/profile
+Disallow: /user/profile$
 Disallow: /user/edit-profile
 Disallow: /user/bookmarks
 Disallow: /user/forgot-password
