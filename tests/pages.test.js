@@ -97,13 +97,13 @@ test("the cached blog page still contains the script that renders the body", asy
   const res = await request(ctx.app).get(`/blog/${blog.slug}`);
   assert.match(res.text, /DOMPurify\.sanitize\(rawContent\b/);
   assert.ok(
-    res.text.includes('src="/vendor/dompurify/purify.js"'),
+    res.text.includes('src="/vendor/dompurify/purify.min.js"'),
     "DOMPurify should be served locally, not from a CDN"
   );
 });
 
 test("DOMPurify is actually served from the app", async () => {
-  const res = await request(ctx.app).get("/vendor/dompurify/purify.js");
+  const res = await request(ctx.app).get("/vendor/dompurify/purify.min.js");
   assert.equal(res.status, 200);
   assert.ok(res.text.includes("DOMPurify"), "expected the real library");
 });
