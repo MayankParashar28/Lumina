@@ -1,5 +1,6 @@
 const { validateToken } = require("../services/authentication");
 const User = require("../models/user");
+const userCache = require("../services/userCache");
 const logger = require("../services/logger");
 
 function checkForAuthenticationCookie(cookieName) {
@@ -21,7 +22,17 @@ function checkForAuthenticationCookie(cookieName) {
         return next();
       }
 
-      const user = await User.findById(userPayload._id);
+      // ⚡ Served from a short-lived in-memory copy when there is one
+      // (services/userCache.js); each request still gets its own document.
+      let user;
+      const cached = userCache.get(userPayload._id);
+      if (cached) {
+        user = User.hydrate(cached);
+      } else {
+        const gen = userCache.currentGeneration();
+        user = await User.findById(userPayload._id);
+        if (user) userCache.set(user._id, user.toObject({ depopulate: true }), gen);
+      }
       if (!user) {
         res.locals.user = null;
         return next();

@@ -84,13 +84,16 @@ router.get("/profile/:userId", async (req, res) => {
       return res.redirect("/");
     }
 
-    const user = await User.findById(userId).select("-password -salt -verificationToken -resetPasswordToken");
+    // ⚡ The writer and their posts are fetched together: the posts query needs
+    // only the id from the URL, not the user document.
+    const [user, blogs] = await Promise.all([
+      User.findById(userId).select("-password -salt -verificationToken -resetPasswordToken"),
+      Blog.find({ createdBy: userId }).select("-body").sort({ createdAt: -1 }).lean(),
+    ]);
     if (!user) {
       req.flash("error", "User not found.");
       return res.redirect("/");
     }
-
-    const blogs = await Blog.find({ createdBy: user._id }).select("-body").sort({ createdAt: -1 }).lean();
 
     let isOwnProfile = false;
 
@@ -152,8 +155,8 @@ router.get("/check-bookmark/:blogId", async (req, res) => {
   if (!req.user) return res.json({ isBookmarked: false });
 
   try {
-    const user = await User.findById(req.user._id);
-    const isBookmarked = user.bookmarks.includes(req.params.blogId);
+    // req.user is the reader's full record already; no second lookup.
+    const isBookmarked = (req.user.bookmarks || []).some((id) => String(id) === req.params.blogId);
     res.json({ isBookmarked });
   } catch (error) {
     logger.error("❌ Error checking bookmark:", error);
@@ -169,9 +172,9 @@ router.post("/bookmark/:blogId", async (req, res) => {
     }
 
     const { blogId } = req.params;
-    const user = await User.findById(req.user._id);
-
-    const isBookmarked = user.bookmarks.includes(blogId);
+    // ⚡ Decided from req.user, which is already loaded (and dropped from the user
+    // cache by the write below), so a click costs one round trip, not two.
+    const isBookmarked = (req.user.bookmarks || []).some((id) => String(id) === blogId);
 
     if (isBookmarked) {
       // Remove
@@ -269,21 +272,6 @@ router.get("/analytics", require("../services/unlocks").requireFeature("analytic
   try {
     const userId = new mongoose.Types.ObjectId(req.user._id);
 
-    const blogs = await Blog.find({ createdBy: userId })
-      .select("title slug views likes createdAt status")
-      .lean();
-    const blogIds = blogs.map(b => b._id);
-
-    const totalViews = blogs.reduce((s, b) => s + (b.views || 0), 0);
-    const totalLikes = blogs.reduce((s, b) => s + (b.likes || 0), 0);
-    const totalComments = await Comment.countDocuments({ blogId: { $in: blogIds } });
-    const me = await User.findById(userId).select("followers following createdAt").lean();
-    const followers = me && me.followers ? me.followers.length : 0;
-
-    const topPosts = [...blogs]
-      .sort((a, b) => (b.views || 0) - (a.views || 0))
-      .slice(0, 5);
-
     // Last 6 months, oldest → newest
     const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const sixMonthsAgo = new Date();
@@ -291,14 +279,36 @@ router.get("/analytics", require("../services/unlocks").requireFeature("analytic
     sixMonthsAgo.setDate(1);
     sixMonthsAgo.setHours(0, 0, 0, 0);
 
-    const blogMonthly = await Blog.aggregate([
-      { $match: { createdBy: userId, createdAt: { $gte: sixMonthsAgo } } },
-      { $group: { _id: { $month: "$createdAt" }, posts: { $sum: 1 }, likes: { $sum: "$likes" } } }
+    // ⚡ Two rounds instead of five serial reads: everything that needs only the
+    // author goes first, then the two comment queries that need the post ids.
+    // The follower count comes from req.user, which is already loaded.
+    const [blogs, blogMonthly] = await Promise.all([
+      Blog.find({ createdBy: userId })
+        .select("title slug views likes createdAt status")
+        .lean(),
+      Blog.aggregate([
+        { $match: { createdBy: userId, createdAt: { $gte: sixMonthsAgo } } },
+        { $group: { _id: { $month: "$createdAt" }, posts: { $sum: 1 }, likes: { $sum: "$likes" } } }
+      ]),
     ]);
-    const commentMonthly = await Comment.aggregate([
-      { $match: { blogId: { $in: blogIds }, createdAt: { $gte: sixMonthsAgo } } },
-      { $group: { _id: { $month: "$createdAt" }, comments: { $sum: 1 } } }
-    ]);
+    const blogIds = blogs.map(b => b._id);
+
+    const totalViews = blogs.reduce((s, b) => s + (b.views || 0), 0);
+    const totalLikes = blogs.reduce((s, b) => s + (b.likes || 0), 0);
+    const [totalComments, commentMonthly] = blogIds.length
+      ? await Promise.all([
+          Comment.countDocuments({ blogId: { $in: blogIds } }),
+          Comment.aggregate([
+            { $match: { blogId: { $in: blogIds }, createdAt: { $gte: sixMonthsAgo } } },
+            { $group: { _id: { $month: "$createdAt" }, comments: { $sum: 1 } } }
+          ]),
+        ])
+      : [0, []];
+    const followers = (req.user.followers || []).length;
+
+    const topPosts = [...blogs]
+      .sort((a, b) => (b.views || 0) - (a.views || 0))
+      .slice(0, 5);
 
     const labels = [], posts = [], likes = [], comments = [];
     for (let i = 0; i < 6; i++) {
@@ -600,26 +610,31 @@ router.get("/profile", async (req, res) => {
 
   try {
     const decoded = jwt.verify(req.cookies.token, process.env.JWT_SECRET);
-    const user = await User.findById(decoded._id).populate("bookmarks").select("-password -salt -verificationToken -resetPasswordToken");
+    // ⚡ The reader, their monthly stats and their posts all need only the id in
+    // the token, so the three go out together. One after another they were
+    // three serial round trips (four with the bookmarks populate).
+    const userId = new mongoose.Types.ObjectId(decoded._id);
+    const [user, blogStats, userBlogs] = await Promise.all([
+      User.findById(decoded._id).populate("bookmarks").select("-password -salt -verificationToken -resetPasswordToken"),
+      // Fetch blog count, total likes, and monthly activity in one query
+      Blog.aggregate([
+        { $match: { createdBy: userId } },
+        {
+          $group: {
+            _id: { $month: "$createdAt" },
+            blogs: { $sum: 1 },
+            totalLikes: { $sum: "$likes" }
+          }
+        },
+        { $sort: { "_id": 1 } }
+      ]),
+      // Fetch full blog details for display
+      Blog.find({ createdBy: userId }).select("-body").sort({ createdAt: -1 }).lean(),
+    ]);
     if (!user) {
       req.flash("error", "User account not found.");
       return res.redirect("/user/signin");
     }
-
-    const userId = new mongoose.Types.ObjectId(user._id);
-
-    // Fetch blog count, total likes, and monthly activity in one query
-    const blogStats = await Blog.aggregate([
-      { $match: { createdBy: userId } },
-      {
-        $group: {
-          _id: { $month: "$createdAt" },
-          blogs: { $sum: 1 },
-          totalLikes: { $sum: "$likes" }
-        }
-      },
-      { $sort: { "_id": 1 } }
-    ]);
 
     // Initialize default values for all 12 months
     const activityData = Array.from({ length: 12 }, () => ({ blogs: 0, totalLikes: 0, comments: 0 }));
@@ -630,8 +645,6 @@ router.get("/profile", async (req, res) => {
       activityData[entry._id - 1].totalLikes = entry.totalLikes;
     });
 
-    // Fetch full blog details for display
-    const userBlogs = await Blog.find({ createdBy: userId }).select("-body").sort({ createdAt: -1 }).lean();
     const blogIds = userBlogs.map(blog => blog._id);
     const blogCount = userBlogs.length;
 

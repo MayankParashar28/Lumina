@@ -255,6 +255,55 @@ app.use(express.static(path.resolve("./public"), {
   etag: false
 }));
 
+// 📦 Front-end libraries, served from node_modules instead of four CDNs.
+//
+// Every page used to open connections to cdn.jsdelivr.net, cdnjs.cloudflare.com,
+// unpkg.com and fonts.googleapis.com/fonts.gstatic.com before it could draw:
+// each one a DNS lookup and a TLS handshake (on a phone, 100-300ms apiece), and
+// the Bootstrap, icon and font stylesheets blocked the first paint until they
+// arrived. Served from here they share the page's own connection.
+//
+// The version is part of the URL (app.locals.vendor), so a year-long immutable
+// cache is safe: upgrading a package changes every URL that points at it.
+const VENDOR = (() => {
+  // Read from the folder, not require("pkg/package.json"): packages with an
+  // "exports" map (chart.js) refuse that subpath.
+  const dirOf = (pkg) => path.join(__dirname, "node_modules", pkg);
+  const v = (pkg) => JSON.parse(require("fs").readFileSync(path.join(dirOf(pkg), "package.json"), "utf8")).version;
+  const mounts = {
+    bootstrap: ["bootstrap", "dist"],
+    fontawesome: ["@fortawesome/fontawesome-free", ""],
+    lenis: ["@studio-freight/lenis", "dist"],
+    quill: ["quill", "dist"],
+    chartjs: ["chart.js", "dist"],
+    hljs: ["@highlightjs/cdn-assets", ""],
+    inter: ["@fontsource-variable/inter", "files"],
+  };
+  const urls = {};
+  for (const [key, [pkg, sub]] of Object.entries(mounts)) {
+    try {
+      const base = `/vendor/${key}@${v(pkg)}`;
+      const dir = path.join(dirOf(pkg), sub);
+      app.use(base, express.static(dir, { maxAge: "1y", immutable: true, etag: false, index: false }));
+      urls[key] = base;
+    } catch (e) {
+      logger.warn(`⚠️ Could not mount ${pkg}: ${e.message}`);
+    }
+  }
+  return urls;
+})();
+app.locals.vendor = VENDOR;
+
+// Serve DOMPurify from node_modules instead of a CDN. The blog page sanitises and
+// injects the article body with it, so a blocked/unreachable CDN meant the post
+// body never rendered at all. Local + versioned also removes the need for an SRI
+// hash on a third-party script. (Up here, with the other static files, so it
+// never waits on the signed-in user lookup below.)
+app.use(
+  "/vendor/dompurify",
+  express.static(path.join(__dirname, "node_modules", "dompurify", "dist"), { maxAge: "1y" })
+);
+
 app.use(checkForAuthenticationCookie("token"));
 
 // 📈 Reading signals (read time + scroll depth) for the ML features. Needs to
@@ -292,7 +341,13 @@ const PUBLIC_STATIC_PATHS = new Set([
   "/mission",
   "/privacy",
   "/terms",
+  "/topics",
 ]);
+// ⚡ Also the same for every signed-out visitor: a writer's public profile and a
+// topic's first page. They query Mongo on every hit (two to three round trips)
+// and change only when a post does -- which busts the cache -- or within the
+// 60 second TTL otherwise.
+const PUBLIC_PAGE_RE = /^\/(?:user\/profile\/[a-f\d]{24}|topics\/[a-z\d]+(?:-[a-z\d]+)*)$/i;
 const AUTH_FORM_RE = /^\/user\/(signin|signup|forgot-password|reset-password)(\/|$)/;
 app.use((req, res, next) => {
   // No query string, deliberately.
@@ -308,9 +363,14 @@ app.use((req, res, next) => {
   // Caching only the bare path keeps the hot path — the landing page and a post
   // read straight from a link — and simply does not cache the rest.
   const hasQuery = req.originalUrl.indexOf("?") !== -1;
+  // The one exception: the signed-out landing page reads nothing from the query
+  // string (the route renders the same page for "/?category=x" as for "/"), so
+  // links carrying ?category=, ?utm_source= and the like can share the "/" entry.
+  const landing = req.path === "/";
 
-  if (req.method === "GET" && !req.user && !hasQuery &&
-      (req.path === "/" || PUBLIC_BLOG_RE.test(req.path) || PUBLIC_STATIC_PATHS.has(req.path))) {
+  if (req.method === "GET" && !req.user && (!hasQuery || landing) &&
+      (landing || PUBLIC_BLOG_RE.test(req.path) || PUBLIC_STATIC_PATHS.has(req.path) ||
+       PUBLIC_PAGE_RE.test(req.path))) {
     req.publicCache = true;
     // Browsers: keep a copy, but ask the server before every reuse.
     //
@@ -542,7 +602,9 @@ const sessionMiddleware = session({
   secret: process.env.SESSION_SECRET,
   resave: false,
   saveUninitialized: false, // 🔒 Fixed: Don't create sessions for anonymous visitors
-  store: sessionStore,
+  // Reads are served from memory after the first one (services/sessionReadCache.js);
+  // writes still go straight to the store.
+  store: require("./services/sessionReadCache").wrapSessionStore(sessionStore),
   cookie: {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production", // 🔒 Only require HTTPS in production so local HTTP dev works
@@ -735,6 +797,31 @@ app.get("/", async (req, res) => {
 
     let blogs = [];
 
+    // Taxonomy, the two shared rails and "continue reading" need nothing from
+    // the feed or from each other, so they are sent first and awaited at the
+    // end. Before, they waited for "For you" to finish, which waited for its own
+    // four round trips.
+    const distinctIds = (req.user.readingHistory && req.user.readingHistory.length > 0)
+      ? [...new Set(
+          [...req.user.readingHistory]
+            .sort((a, b) => new Date(b.viewedAt) - new Date(a.viewedAt))
+            .map(h => h.blogId.toString())
+        )].slice(0, 4)
+      : [];
+
+    const sideP = Promise.all([
+      earlyTaxonomy || getTaxonomy(), // ⚡ cached (5 min)
+      getHomeRails(),  // ⚡ cached (1 min)
+      distinctIds.length
+        ? Blog.find({ _id: { $in: distinctIds }, status: "published" })
+            .select("-body")
+            .populate("createdBy", "fullName profilePic")
+            .lean()
+        : [],
+      // 📈 rising topics/tags this week; ⚡ cached (1 h), never throws
+      require("./services/ml/trendService").getTrends(),
+    ]);
+    sideP.catch(() => {}); // awaited below; this only stops an early crash
 
     // ✨ "For you": ranked from what this reader actually reads, finishes,
     // highlights, likes and saves (services/ml/forYou.js). Falls back to the
@@ -765,30 +852,7 @@ app.get("/", async (req, res) => {
         .lean(); // ⚡ Optimization: Return plain JSON
     }
 
-    // Taxonomy, the two shared rails and "continue reading" need nothing from
-    // each other, and were being awaited one after another -- four serial round
-    // trips to Atlas to build one page. Issued together they cost one.
-    const distinctIds = (req.user.readingHistory && req.user.readingHistory.length > 0)
-      ? [...new Set(
-          [...req.user.readingHistory]
-            .sort((a, b) => new Date(b.viewedAt) - new Date(a.viewedAt))
-            .map(h => h.blogId.toString())
-        )].slice(0, 4)
-      : [];
-
-    const [taxonomy, rails, recentlyReadDocs, trends] = await Promise.all([
-      earlyTaxonomy || getTaxonomy(), // ⚡ cached (5 min)
-      getHomeRails(),  // ⚡ cached (1 min)
-      // 📈 rising topics/tags this week; ⚡ cached (1 h), never throws
-      // (resolves last in the list, see below)
-      distinctIds.length
-        ? Blog.find({ _id: { $in: distinctIds }, status: "published" })
-            .select("-body")
-            .populate("createdBy", "fullName profilePic")
-            .lean()
-        : [],
-      require("./services/ml/trendService").getTrends(),
-    ]);
+    const [taxonomy, rails, recentlyReadDocs, trends] = await sideP;
 
     const { categories, tags, trendingTagsList } = taxonomy;
     const { featuredBlogs, trendingBlogs } = rails;
@@ -872,18 +936,6 @@ if (process.env.NODE_ENV !== "test") {
   }
 }
 
-// Serve DOMPurify from node_modules instead of a CDN. The blog page sanitises and
-// injects the article body with it, so a blocked/unreachable CDN meant the post
-// body never rendered at all. Local + versioned also removes the need for an SRI
-// hash on a third-party script.
-try {
-  app.use(
-    "/vendor/dompurify",
-    express.static(path.join(__dirname, "node_modules", "dompurify", "dist"), { maxAge: "1y" })
-  );
-} catch (e) {
-  logger.warn("⚠️ Could not mount local DOMPurify:", e.message);
-}
 
 // Static fallback for socket.io client bundle (ensures /socket.io/socket.io.js never 404s on serverless)
 try {

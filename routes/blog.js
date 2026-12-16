@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const { Router } = require("express");
 const path = require("path");
 const moment = require("moment"); // Ensure moment is imported
@@ -391,11 +392,39 @@ router.get("/:idOrSlug", async (req, res) => {
     // every crawler and every refresh, which is what it replaced.
     const blog = await Blog.findOne(
       byId ? { _id: param } : { slug: param }
-    ).populate("createdBy", "fullName profilePic");
+    );
 
     if (!blog) {
       return res.status(404).render("error", { message: "Blog not found." });
     }
+
+    // ⚡ Everything else needs only the post's id and its author's id, which are
+    // both known now. The author's name, the comments and the author card are
+    // fetched together, instead of the comments waiting for the author.
+    const authorRef = blog.createdBy; // an ObjectId until the populate lands
+    const commentsP = Comment.find({ blogId: blog._id })
+      .populate("createdBy", "fullName profilePic")
+      .lean()
+      .exec(); // a real promise: a Mongoose query run twice throws
+    const authorP = authorRef
+      ? Promise.all([
+          User.findById(authorRef).select("fullName profilePic bio followers").lean(),
+          Blog.find({
+            createdBy: authorRef,
+            status: "published",
+            _id: { $ne: blog._id },
+          })
+            .sort({ createdAt: -1 })
+            .limit(3)
+            .select("title slug coverImageURL createdAt")
+            .lean(),
+        ])
+      : null;
+    // Keep an unawaited rejection from crashing the process; the awaits below
+    // still see the error.
+    commentsP.catch(() => {});
+    if (authorP) authorP.catch(() => {});
+    await blog.populate("createdBy", "fullName profilePic");
 
     // Everything downstream was written against req.params.id, which is now
     // usually a slug. Resolve it once.
@@ -419,9 +448,7 @@ router.get("/:idOrSlug", async (req, res) => {
     // await blog.save();
 
     // Fetch comments (All comments for this blog)
-    const allComments = await Comment.find({ blogId: blogId })
-      .populate("createdBy", "fullName profilePic")
-      .lean();
+    const allComments = await commentsP;
 
     // 🧵 Build Thread Tree
     const commentMap = {};
@@ -477,33 +504,39 @@ router.get("/:idOrSlug", async (req, res) => {
     sortComments(comments);
 
     // Check if bookmarked & Track History
+    //
+    // req.user is already the reader's full record (middleware/authentication.js),
+    // so this used to fetch the same document a second time, then save all of it
+    // back -- two serial round trips before the page could render. The bookmark
+    // check now reads what is already loaded, and the history is written in one
+    // atomic update that the page does not wait for.
     let isBookmarked = false;
     if (req.user) {
-      const user = await User.findById(req.user._id);
-      if (user) {
-        const bookmarkIds = user.bookmarks.map(id => id.toString());
-        if (bookmarkIds.includes(blogId)) {
-          isBookmarked = true;
-        }
+      isBookmarked = (req.user.bookmarks || []).some((id) => String(id) === blogId);
 
-        // 🕵️‍♂️ Track Reading History
-        try {
-          // Remove existing entry for this blog to avoid duplicates
-          user.readingHistory = user.readingHistory.filter(h => h.blogId.toString() !== blogId);
-          // Add new entry at end
-          user.readingHistory.push({
-            blogId: blogId,
-            viewedAt: new Date()
-          });
-          // Limit history size
-          if (user.readingHistory.length > 20) {
-            user.readingHistory.shift();
-          }
-          await user.save();
-        } catch (histError) {
-          logger.error("⚠️ Failed to track history:", histError);
-        }
-      }
+      const viewedId = blog._id;
+      User.updateOne({ _id: req.user._id }, [
+        {
+          $set: {
+            readingHistory: {
+              $slice: [
+                {
+                  $concatArrays: [
+                    {
+                      $filter: {
+                        input: { $ifNull: ["$readingHistory", []] },
+                        cond: { $ne: ["$$this.blogId", viewedId] },
+                      },
+                    },
+                    [{ _id: new mongoose.Types.ObjectId(), blogId: viewedId, viewedAt: "$$NOW" }],
+                  ],
+                },
+                -20,
+              ],
+            },
+          },
+        },
+      ]).catch((histError) => logger.error("⚠️ Failed to track history:", histError));
     }
 
     // SEO: the author's own meta description wins; fall back to the opening of
@@ -536,18 +569,7 @@ router.get("/:idOrSlug", async (req, res) => {
     // before they had read a word. The decision to follow happens at the end.
     let authorCard = null;
     if (blog.createdBy) {
-      const [profile, more] = await Promise.all([
-        User.findById(blog.createdBy._id).select("fullName profilePic bio followers").lean(),
-        Blog.find({
-          createdBy: blog.createdBy._id,
-          status: "published",
-          _id: { $ne: blog._id },
-        })
-          .sort({ createdAt: -1 })
-          .limit(3)
-          .select("title slug coverImageURL createdAt")
-          .lean(),
-      ]);
+      const [profile, more] = await authorP;
 
       if (profile) {
         authorCard = {

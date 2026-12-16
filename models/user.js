@@ -187,6 +187,38 @@ userSchema.statics.matchPasswordAndGenerateToken = async function (email, passwo
 
 
 // Prevents overwriting the model if already compiled
+// ⚡ Keep services/userCache.js honest: any write to a user drops the cached
+// copy the auth middleware serves. A write that names one user by _id drops just
+// that one; anything broader (updateMany, a filter on email...) drops them all.
+{
+  const userCache = require("../services/userCache");
+  const idFromFilter = (filter) => {
+    const id = filter && filter._id;
+    if (!id) return null;
+    if (typeof id === "object" && !(id instanceof mongoose.Types.ObjectId) && !id._bsontype) return null; // {$in: ...}
+    return id;
+  };
+  const dropForQuery = function () {
+    const id = idFromFilter(this.getFilter());
+    if (id) userCache.drop(id);
+    else userCache.clear();
+  };
+  const queryWrites = [
+    "updateOne", "updateMany", "findOneAndUpdate", "findOneAndDelete", "findOneAndReplace",
+    "deleteOne", "deleteMany", "replaceOne",
+  ];
+  // Before and after: before, so a read that starts during the write is not
+  // stored (the generation moves on); after, so nothing older survives it.
+  userSchema.pre(queryWrites, { document: false, query: true }, dropForQuery);
+  userSchema.post(queryWrites, { document: false, query: true }, dropForQuery);
+  const dropForDoc = function () { userCache.drop(this._id); };
+  userSchema.pre("save", dropForDoc);
+  userSchema.post("save", dropForDoc);
+  userSchema.post("deleteOne", { document: true, query: false }, dropForDoc);
+  userSchema.pre("insertMany", function () { userCache.clear(); });
+  userSchema.pre("bulkWrite", function () { userCache.clear(); });
+}
+
 const User = mongoose.models.user || mongoose.model("user", userSchema);
 
 module.exports = User;

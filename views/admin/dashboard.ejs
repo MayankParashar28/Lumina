@@ -593,7 +593,7 @@
         <%- include('../partials/footer') %>
 
             <!-- Chart.js -->
-            <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+            <script src="<%= vendor.chartjs %>/chart.umd.js"></script>
             <script nonce="<%= cspNonce %>">
                 const analyticsIds = ['userGrowthChart', 'blogGrowthChart'];
                 // Assuming backend passes `analytics` object: { labels: [], userGrowthData: [], blogGrowthData: [] }
