@@ -233,6 +233,33 @@ blogSchema.statics.getTrendingTags = async function () {
 
 
 // ✅ Prevents overwriting the model if already compiled
+
+// Any change to a post can change the RSS feed and the sitemap, so their saved
+// copies are dropped. The one exception is a pure counter bump ($inc only, such
+// as a view), which happens on every read and changes neither.
+const feedCache = require("../services/feedCache");
+// Mongoose adds the updatedAt (and, on upsert, createdAt) timestamps to every
+// update, so those are allowed beside the $inc.
+const TIMESTAMPS = new Set(["updatedAt", "createdAt"]);
+const onlyCounters = (update) => {
+  if (!update || Array.isArray(update) || !update.$inc) return false;
+  return Object.entries(update).every(([op, fields]) =>
+    op === "$inc" ||
+    ((op === "$set" || op === "$setOnInsert") && fields && Object.keys(fields).every((f) => TIMESTAMPS.has(f))));
+};
+for (const op of ["updateOne", "updateMany", "findOneAndUpdate", "replaceOne", "findOneAndReplace"]) {
+  blogSchema.post(op, { document: false, query: true }, function () {
+    if (!onlyCounters(this.getUpdate())) feedCache.clear();
+  });
+}
+for (const op of ["deleteOne", "deleteMany", "findOneAndDelete"]) {
+  blogSchema.post(op, { document: false, query: true }, () => feedCache.clear());
+}
+blogSchema.post("deleteOne", { document: true, query: false }, () => feedCache.clear());
+blogSchema.post("save", () => feedCache.clear());
+blogSchema.post("insertMany", () => feedCache.clear());
+blogSchema.post("bulkWrite", () => feedCache.clear());
+
 const Blog = mongoose.models.blog || mongoose.model("blog", blogSchema);
 
 module.exports = Blog;

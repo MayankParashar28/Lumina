@@ -1,6 +1,7 @@
 const { Router } = require("express");
 const Blog = require("../models/blog");
 const logger = require("../services/logger"); // Structured Logging
+const feedCache = require("../services/feedCache");
 const router = Router();
 
 // 📡 RSS feed.
@@ -28,6 +29,13 @@ router.get("/rss.xml", async (req, res) => {
     try {
         const baseUrl = (process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get("host")}`)
             .replace(/\/+$/, "");
+
+        const cacheKey = `${baseUrl}/rss.xml`;
+        const saved = feedCache.get(cacheKey);
+        res.header("Content-Type", "application/rss+xml; charset=utf-8");
+        res.header("Cache-Control", "public, max-age=600");
+        if (saved) return res.send(saved);
+        const gen = feedCache.currentGeneration();
 
         const blogs = await Blog.find({ status: "published" })
             .sort({ createdAt: -1 })
@@ -57,11 +65,9 @@ router.get("/rss.xml", async (req, res) => {
 
         const updated = blogs.length ? new Date(blogs[0].createdAt) : new Date();
 
-        res.header("Content-Type", "application/rss+xml; charset=utf-8");
         // Readers poll on their own schedule; a few minutes of staleness is
         // invisible to them and saves re-rendering this for every poller.
-        res.header("Cache-Control", "public, max-age=600");
-        return res.send(`<?xml version="1.0" encoding="UTF-8"?>
+        const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
 <channel>
     <title>Lumina</title>
@@ -71,7 +77,9 @@ router.get("/rss.xml", async (req, res) => {
     <lastBuildDate>${updated.toUTCString()}</lastBuildDate>
     <atom:link href="${xmlEscape(baseUrl)}/rss.xml" rel="self" type="application/rss+xml" />${items}
 </channel>
-</rss>`);
+</rss>`;
+        feedCache.set(cacheKey, xml, gen);
+        return res.send(xml);
     } catch (err) {
         logger.error("RSS Generation Error:", err);
         return res.status(500).end();
@@ -81,11 +89,28 @@ router.get("/rss.xml", async (req, res) => {
 // Sitemap.xml Generation
 router.get("/sitemap.xml", async (req, res) => {
     try {
-        const blogs = await Blog.find({ status: "published" }).select("_id slug updatedAt");
         // Was hardcoded to the old Vercel domain, so the sitemap advertised URLs on
         // a host this deployment may not even serve. Follow the configured origin.
         const baseUrl = (process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get("host")}`)
             .replace(/\/+$/, "");
+
+        const cacheKey = `${baseUrl}/sitemap.xml`;
+        const saved = feedCache.get(cacheKey);
+        res.header("Content-Type", "application/xml");
+        res.header("Cache-Control", "public, max-age=600");
+        if (saved) return res.send(saved);
+        const gen = feedCache.currentGeneration();
+
+        // Posts and the writers behind them, fetched together. A writer's page
+        // is listed only once they have a published post (an empty profile is
+        // not worth a crawler's time), dated by their latest post.
+        const [blogs, authors] = await Promise.all([
+            Blog.find({ status: "published" }).select("_id slug updatedAt").lean(),
+            Blog.aggregate([
+                { $match: { status: "published", createdBy: { $ne: null } } },
+                { $group: { _id: "$createdBy", lastmod: { $max: "$updatedAt" } } },
+            ]),
+        ]);
 
         let sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -125,10 +150,20 @@ router.get("/sitemap.xml", async (req, res) => {
     </url>`;
         });
 
+        authors.forEach(a => {
+            sitemap += `
+    <url>
+        <loc>${baseUrl}/user/profile/${a._id}</loc>${a.lastmod ? `
+        <lastmod>${new Date(a.lastmod).toISOString()}</lastmod>` : ""}
+        <changefreq>weekly</changefreq>
+        <priority>0.6</priority>
+    </url>`;
+        });
+
         sitemap += `
 </urlset>`;
 
-        res.header("Content-Type", "application/xml");
+        feedCache.set(cacheKey, sitemap, gen);
         res.send(sitemap);
     } catch (err) {
         logger.error("Sitemap Generation Error:", err);

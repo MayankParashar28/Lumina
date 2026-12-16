@@ -84,20 +84,10 @@ router.get("/profile/:userId", async (req, res) => {
       return res.redirect("/");
     }
 
-    // ⚡ The writer and their posts are fetched together: the posts query needs
-    // only the id from the URL, not the user document.
-    const [user, blogs] = await Promise.all([
-      User.findById(userId).select("-password -salt -verificationToken -resetPasswordToken"),
-      Blog.find({ createdBy: userId }).select("-body").sort({ createdAt: -1 }).lean(),
-    ]);
-    if (!user) {
-      req.flash("error", "User not found.");
-      return res.redirect("/");
-    }
-
+    // Whose page is it? Decided before the posts are fetched, because a visitor
+    // must only see published posts: drafts, private and scheduled posts were
+    // listed here for anyone to read the titles of.
     let isOwnProfile = false;
-
-    // ✅ Check if user is logged in
     if (req.cookies.token) {
       try {
         const decoded = jwt.verify(req.cookies.token, process.env.JWT_SECRET);
@@ -107,6 +97,18 @@ router.get("/profile/:userId", async (req, res) => {
       } catch (err) {
         logger.error("❌ Token Verification Failed:", err);
       }
+    }
+
+    // ⚡ The writer and their posts are fetched together: the posts query needs
+    // only the id from the URL, not the user document.
+    const postFilter = isOwnProfile ? { createdBy: userId } : { createdBy: userId, status: "published" };
+    const [user, blogs] = await Promise.all([
+      User.findById(userId).select("-password -salt -verificationToken -resetPasswordToken"),
+      Blog.find(postFilter).select("-body").sort({ createdAt: -1 }).lean(),
+    ]);
+    if (!user) {
+      req.flash("error", "User not found.");
+      return res.redirect("/");
     }
 
     // Calculate Stats. `likes` is a Number on the blog schema, not an array —
@@ -131,7 +133,50 @@ router.get("/profile/:userId", async (req, res) => {
         searchQuery: ""
       });
     } else {
+      // What search engines and link previews see for a writer's page.
+      const origin = (process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get("host")}`).replace(/\/+$/, "");
+      const pageUrl = `${origin}/user/profile/${user._id}`;
+      const absolute = (u) => (!u ? undefined : /^https?:\/\//i.test(u) ? u : `${origin}${u.startsWith("/") ? "" : "/"}${u}`);
+      const bio = String(user.bio || "").replace(/\s+/g, " ").trim();
+      const countText = blogs.length === 1 ? "1 story" : `${blogs.length} stories`;
+      const metaDescription = (bio ? `${bio} · ` : "") + `Read ${countText} by ${user.fullName} on Lumina.`;
+      const sameAs = [user.website, ...Object.values((user.socials && user.socials.toObject ? user.socials.toObject() : user.socials) || {})]
+        .filter((u) => typeof u === "string" && /^https?:\/\//i.test(u));
+      const jsonLd = {
+        "@context": "https://schema.org",
+        "@type": "ProfilePage",
+        url: pageUrl,
+        dateCreated: user.createdAt ? new Date(user.createdAt).toISOString() : undefined,
+        mainEntity: {
+          "@type": "Person",
+          name: user.fullName,
+          url: pageUrl,
+          image: absolute(user.profilePic),
+          description: bio || undefined,
+          sameAs: sameAs.length ? sameAs : undefined,
+          interactionStatistic: [
+            { "@type": "InteractionCounter", interactionType: "https://schema.org/FollowAction", userInteractionCount: (user.followers || []).length },
+            { "@type": "InteractionCounter", interactionType: "https://schema.org/WriteAction", userInteractionCount: blogs.length },
+          ],
+        },
+        hasPart: blogs.slice(0, 10).map((b) => ({
+          "@type": "BlogPosting",
+          headline: b.title,
+          url: `${origin}/blog/${b.slug || b._id}`,
+          datePublished: b.createdAt ? new Date(b.createdAt).toISOString() : undefined,
+        })),
+      };
+
       return res.render("visitprofile", {
+        title: `${user.fullName} - Lumina`,
+        metaDescription: metaDescription.length > 160 ? metaDescription.slice(0, 157).replace(/\s+\S*$/, "") + "..." : metaDescription,
+        metaAuthor: user.fullName,
+        ogType: "profile",
+        // A writer with nothing published yet is an empty page to a search
+        // engine; keep it out of results until there is something to read.
+        noIndex: blogs.length === 0,
+        ogImage: absolute(user.profilePic),
+        jsonLd,
         user,
         blogs,
         isOwnProfile,

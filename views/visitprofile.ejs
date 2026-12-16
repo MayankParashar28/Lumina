@@ -14,8 +14,8 @@
             <div class="profile-hero-bg">
                 <header class="author-header">
                     <div class="profile-image-wrapper">
-                        <img loading="lazy" src="<%= optimizeImage(user.profilePic, { width: 300, height: 300 }) %>"
-                            alt="Profile Picture" class="profile-pic">
+                        <img fetchpriority="high" width="300" height="300" src="<%= optimizeImage(user.profilePic, { width: 300, height: 300 }) %>"
+                            alt="<%= user.fullName %>" class="profile-pic">
                     </div>
 
                     <h1 class="author-name">
@@ -103,7 +103,7 @@
                             <a href="/blog/<%= blog.slug || blog._id %>" class="public-story-card">
                                 <div class="public-story-image">
                                     <img loading="lazy" src="<%= optimizeImage(blog.coverImageURL || '/images/default-cover.jpg', { width: 600, height: 400 }) %>"
-                                        alt="Cover" loading="lazy">
+                                        alt="" width="600" height="400">
                                     <% if (blog.views> 100) { %>
                                         <div class="card-overlay"
                                             style="position: absolute; bottom: 10px; right: 10px; background: rgba(0,0,0,0.6); color: white; padding: 4px 8px; border-radius: 4px; font-size: 0.7rem;">
