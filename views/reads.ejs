@@ -41,7 +41,7 @@
 
                 <% if (quoteOfDay) { %>
                     <figure class="bento-tile bento-quote">
-                        <p class="bento-quote__label">Overheard on Hacker News</p>
+                        <p class="bento-quote__label">Overheard in the comments</p>
                         <blockquote><p><%= quoteOfDay.text %></p></blockquote>
                         <figcaption>
                             <a href="https://news.ycombinator.com/item?id=<%= encodeURIComponent(quoteOfDay.commentId) %>" target="_blank" rel="noopener nofollow"><%= quoteOfDay.author %></a>,
@@ -98,10 +98,10 @@
                     <i class="fas fa-book-open" aria-hidden="true"></i>
                     <% if (view === 'week') { %>
                         <h2 class="h5">Nothing new this week yet</h2>
-                        <p>New posts arrive every few hours as Hacker News discusses them.</p>
+                        <p>New posts arrive every few hours as people discuss them.</p>
                     <% } else { %>
                         <h2 class="h5">Reads are on their way</h2>
-                        <p>Lumina is reading the Hacker News discussions now. Check back in an hour.</p>
+                        <p>Lumina is reading the discussions now. Check back in an hour.</p>
                     <% } %>
                     <a href="/reads" class="btn btn-dark mt-2">See all reads</a>
                 </div>
@@ -122,7 +122,7 @@
 
         <p class="reads-note">
             Picked from Hacker News using its public data: posts discussed widely, or shared again across years.
-            Summaries are written by AI from the Hacker News comments, not from the posts. Every post belongs to its author.
+            Summaries are written by AI from the comments, not from the posts. Every post belongs to its author.
         </p>
     </main>
 

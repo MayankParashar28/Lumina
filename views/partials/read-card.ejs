@@ -54,7 +54,7 @@ const takeLabel = mine ? 'Edit your take' : (takeCount ? 'Add your take' : 'Writ
         <% if (size === 'feature') { %>
             <p class="read-feature__label">
                 <i class="fas fa-star" aria-hidden="true"></i> Classic of the day
-                <% if (r.yearsShared >= 2) { %><span class="read-feature__years">Shared on Hacker News in <%= r.yearsShared %> different years</span><% } %>
+                <% if (r.yearsShared >= 2) { %><span class="read-feature__years">Shared in <%= r.yearsShared %> different years</span><% } %>
             </p>
         <% } %>
         <div class="read-card__head">
@@ -63,7 +63,7 @@ const takeLabel = mine ? 'Edit your take' : (takeCount ? 'Add your take' : 'Writ
                 <span class="read-card__site"><%= r.site %></span>
                 <span class="read-card__sub">
                     <a href="<%= link({ topic: topicSlug, view: 'best', page: 1 }) %>"><%= r.topic %></a>
-                    <% if (year) { %><span class="read-card__year"><span aria-hidden="true">·</span> on HN in <%= year %></span><% } %>
+                    <% if (year) { %><span class="read-card__year"><span aria-hidden="true">·</span> <%= year %></span><% } %>
                 </span>
             </p>
             <span class="read-verdict <%= verdictClass %>"><%= verdictText %></span>
@@ -78,7 +78,7 @@ const takeLabel = mine ? 'Edit your take' : (takeCount ? 'Add your take' : 'Writ
         <% quotes.forEach(function (q) { %>
             <blockquote class="read-quote">
                 <p><%= q.text %></p>
-                <footer><a href="https://news.ycombinator.com/item?id=<%= encodeURIComponent(q.commentId) %>" target="_blank" rel="noopener nofollow"><%= q.author %></a> on Hacker News</footer>
+                <footer>&mdash; <a href="https://news.ycombinator.com/item?id=<%= encodeURIComponent(q.commentId) %>" target="_blank" rel="noopener nofollow"><%= q.author %></a></footer>
             </blockquote>
         <% }) %>
 
@@ -86,7 +86,7 @@ const takeLabel = mine ? 'Edit your take' : (takeCount ? 'Add your take' : 'Writ
 
         <div class="read-card__numbers">
             <% if (r.pulse) { %>
-                <div class="read-pulse" role="img" aria-label="Hacker News comments: <%= r.pulse.positive %>% positive, <%= r.pulse.neutral %>% neutral, <%= r.pulse.critical %>% critical">
+                <div class="read-pulse" role="img" aria-label="Reader comments: <%= r.pulse.positive %>% positive, <%= r.pulse.neutral %>% neutral, <%= r.pulse.critical %>% critical">
                     <span class="read-pulse__bar" aria-hidden="true">
                         <% if (r.pulse.positive) { %><span class="read-pulse__pos" style="width: <%= r.pulse.positive %>%"></span><% } %>
                         <% if (r.pulse.neutral) { %><span class="read-pulse__neu" style="width: <%= r.pulse.neutral %>%"></span><% } %>
@@ -106,7 +106,7 @@ const takeLabel = mine ? 'Edit your take' : (takeCount ? 'Add your take' : 'Writ
 
         <div class="read-card__actions">
             <a class="btn btn-dark btn-sm" href="<%= r.url %>" target="_blank" rel="noopener nofollow">Read the original <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
-            <a class="read-link" href="<%= hnUrl %>" target="_blank" rel="noopener nofollow">HN discussion</a>
+            <a class="read-link" href="<%= hnUrl %>" target="_blank" rel="noopener nofollow"><i class="fas fa-comments" aria-hidden="true"></i> Discussion</a>
             <% if (user && mine) { %>
                 <a class="read-link" href="/blog/edit/<%= mine %>"><i class="fas fa-pen-nib" aria-hidden="true"></i> <%= takeLabel %></a>
             <% } else if (user) { %>

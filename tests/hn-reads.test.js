@@ -347,8 +347,8 @@ test("the front of /reads has a classic of the day, this week's busiest and the 
   const feature = res.text.slice(res.text.indexOf("reads-feature"), res.text.indexOf("bento-stat--posts"));
   assert.match(feature, /Classic of the day/);
   assert.match(feature, /Evergreen Essay/);
-  assert.match(feature, /Shared on Hacker News in 9 different years/);
-  assert.match(feature, /aria-label="Hacker News comments: 75% positive, 17% neutral, 8% critical"/);
+  assert.match(feature, /Shared in 9 different years/);
+  assert.match(feature, /aria-label="Reader comments: 75% positive, 17% neutral, 8% critical"/);
   assert.match(feature, /class="read-badge read-badge--\d"[^>]*>E</, "letter badge from the site, skipping blog.");
 
   const week = res.text.slice(res.text.indexOf('class="bento-tile read-mini"'), res.text.indexOf('class="reads-browse"'));
@@ -573,6 +573,15 @@ test("a take's page names the read it answers and lists other takes", async () =
   pageCache.clear(); // anonymous pages are cached for a minute
   const after = await request(ctx.app).get(`/blog/${mine.slug}`);
   assert.doesNotMatch(after.text, /class="take-of"/);
+});
+
+test("/reads names Hacker News at the top and in the note, not on every card", async () => {
+  for (let i = 0; i < 4; i++) await makeRead({ yearsShared: 4 });
+  const res = await request(ctx.app).get("/reads");
+  const main = res.text.slice(res.text.indexOf('class="bento"'), res.text.indexOf("</main>") > 0 ? res.text.indexOf("</main>") : undefined);
+  const visible = main.replace(/<[^>]+>/g, " ");
+  const n = (visible.match(/Hacker News|\bHN\b/g) || []).length;
+  assert.ok(n <= 2, `Hacker News is named ${n} times`);
 });
 
 test("a post changing clears the cached /reads page", () => {

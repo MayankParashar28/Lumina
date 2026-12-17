@@ -387,6 +387,14 @@ input.form-control:focus {
     }
 }
 
+/* Parts of each link that only the phone menu sheet shows. */
+.nav-link-icon,
+.nav-link-desc,
+.nav-link-chev,
+.nav-menu-foot {
+    display: none;
+}
+
 /* Mobile-menu search is hidden on desktop; shown in the slide-out overlay. */
 .nav-search-mobile {
     display: none;
@@ -842,74 +850,169 @@ input.form-control:focus {
         /* keep it before the brand */
     }
 
-    /* Links Container - Hidden by default on mobile */
+    /* The menu sheet the 3-line button opens: a full-height panel under the
+       bar, with one row per page (icon, name, a short line on what is
+       there), the current page marked, and the main action at the bottom. */
     .nav-links {
         display: flex;
         position: fixed;
-        /* Fixed full screen overlay */
-        top: 0;
-        left: 0;
-        width: 100%;
+        inset: 0;
         height: 100vh;
-        background: var(--bg-color);
+        height: 100dvh;
         flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 2rem;
+        align-items: stretch;
+        justify-content: flex-start;
+        gap: 4px;
+        margin: 0;
+        padding: 96px 16px calc(24px + env(safe-area-inset-bottom));
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        background: #fafaf9;
         opacity: 0;
         visibility: hidden;
         pointer-events: none;
-        transition: all 0.3s ease;
+        transform: translateY(-8px);
+        transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s linear 0.2s;
         z-index: 999;
-        /* Below header content but above page */
-        margin: 0;
     }
 
-    /* Active State for Mobile Menu */
     .floating-nav.nav-open .nav-links {
         opacity: 1;
         visibility: visible;
         pointer-events: auto;
+        transform: none;
+        transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s;
     }
 
-    .nav-link-custom {
-        font-size: 1.5rem;
-        /* Larger text for mobile menu */
+    /* The bar stays on top of the sheet, with a solid background. */
+    .floating-nav.nav-open .nav-content {
+        background: #ffffff;
+        box-shadow: 0 1px 0 #ececec, 0 6px 20px rgba(0, 0, 0, 0.05);
     }
 
-    /* Search field inside the mobile slide-out menu */
-    .nav-search-mobile {
+    .nav-links > li { width: 100%; }
+
+    .nav-links .nav-link-custom {
         display: flex;
         align-items: center;
-        gap: 0.5rem;
-        width: 80%;
-        max-width: 340px;
-        padding: 0.7rem 1rem;
-        border: 1px solid rgba(128, 128, 128, 0.3);
-        border-radius: 999px;
-        background: rgba(128, 128, 128, 0.08);
+        gap: 14px;
+        width: 100%;
+        min-height: 64px;
+        padding: 10px 14px;
+        border-radius: 16px;
+        font-size: 1rem;
+        opacity: 1;
+        color: var(--text-color);
+        transform: none;
     }
+
+    .nav-links .nav-link-custom::after { content: none; }
+    .nav-links .nav-link-custom:hover,
+    .nav-links .nav-link-custom:focus-visible { background: #f0efed; transform: none; }
+    .nav-links .nav-link-custom:focus-visible { outline: 2px solid #111; outline-offset: 2px; }
+
+    .nav-link-icon {
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+        width: 42px;
+        height: 42px;
+        border-radius: 12px;
+        background: #ffffff;
+        border: 1px solid #ececec;
+        color: #374151;
+        font-size: 1rem;
+    }
+
+    .nav-link-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; line-height: 1.25; }
+    .nav-link-label { font-size: 1.05rem; font-weight: 700; letter-spacing: -0.01em; }
+    .nav-link-desc { display: block; margin-top: 2px; font-size: 0.85rem; font-weight: 500; color: #6b7280; }
+    .nav-link-chev { display: block; flex: 0 0 auto; font-size: 0.8rem; color: #9ca3af; }
+
+    /* The page you are on. */
+    .nav-links .nav-link-custom.active { background: #ffffff; box-shadow: 0 0 0 1px #ececec, 0 2px 8px rgba(0, 0, 0, 0.04); }
+    .nav-links .nav-link-custom.active .nav-link-icon { background: #111111; border-color: #111111; color: #ffffff; }
+    .nav-links .nav-link-custom.active .nav-link-chev { color: #111111; }
+
+    /* Rows slide in one after another when the sheet opens. */
+    .floating-nav.nav-open .nav-links > li { animation: nav-row-in 0.28s ease both; }
+    .floating-nav.nav-open .nav-links > li:nth-child(2) { animation-delay: 0.03s; }
+    .floating-nav.nav-open .nav-links > li:nth-child(3) { animation-delay: 0.06s; }
+    .floating-nav.nav-open .nav-links > li:nth-child(4) { animation-delay: 0.09s; }
+    .floating-nav.nav-open .nav-links > li:nth-child(5) { animation-delay: 0.12s; }
+    .floating-nav.nav-open .nav-links > li:nth-child(n+6) { animation-delay: 0.15s; }
+
+    @keyframes nav-row-in {
+        from { opacity: 0; transform: translateY(6px); }
+        to { opacity: 1; transform: none; }
+    }
+
+    /* Search, for signed-in readers, sits first. */
+    .nav-search-mobile {
+        display: flex;
+        order: -1;
+        align-items: center;
+        gap: 0.6rem;
+        width: 100%;
+        min-height: 52px;
+        margin-bottom: 8px;
+        padding: 0 16px;
+        border: 1px solid #e5e5e5;
+        border-radius: 16px;
+        background: #ffffff;
+    }
+
+    .nav-search-mobile:focus-within { border-color: #111111; }
 
     .nav-search-mobile form {
         display: flex;
         align-items: center;
-        gap: 0.5rem;
+        gap: 0.6rem;
         width: 100%;
     }
 
     .nav-search-mobile i {
-        font-size: 1.1rem;
-        opacity: 0.6;
+        font-size: 1rem;
+        color: #6b7280;
     }
 
     .nav-search-mobile input {
         flex: 1;
+        min-width: 0;
         border: none;
         background: transparent;
         outline: none;
-        font-size: 1.05rem;
+        font-size: 1rem;
         color: var(--text-color);
     }
+
+    /* The main action, at the bottom of the sheet. */
+    .nav-menu-foot {
+        display: block;
+        margin-top: auto;
+        padding-top: 20px;
+        text-align: center;
+    }
+
+    .nav-menu-cta {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        width: 100%;
+        min-height: 52px;
+        border-radius: 999px;
+        background: #111111;
+        color: #ffffff;
+        font-weight: 700;
+        font-size: 1rem;
+        text-decoration: none;
+    }
+
+    .nav-menu-cta:hover { background: #000000; color: #ffffff; }
+    .nav-menu-cta:focus-visible { outline: 2px solid #111; outline-offset: 3px; }
+    .nav-menu-sub { margin: 14px 0 0; font-size: 0.9rem; color: #6b7280; }
+    .nav-menu-sub a { color: var(--text-color); font-weight: 700; }
 
     .nav-brand {
         z-index: 1002;
@@ -1034,6 +1137,8 @@ article pre:hover .code-copy-btn,
 .copy-btn.copied { color: #22c55e; }
 
 @media (prefers-reduced-motion: reduce) {
+    .nav-links { transform: none !important; }
+    .floating-nav.nav-open .nav-links > li { animation: none !important; }
     .app-toast { transition: opacity 0.2s; transform: none; }
     .reading-progress { transition: none; }
 }
