@@ -65,7 +65,7 @@
 - **"For you" feed** — learns from what you actually read to the end, highlight, like and save (a 5-second bounce barely counts), and tells you why each post is there.
 - **Following feed** — a tab with only the writers you follow, newest first.
 - **Topics** (`/topics`) — posts grouped automatically by what they're about, even when they aren't tagged.
-- **Reads** (`/reads`) — blog posts Hacker News readers discuss and recommend, some shared again across a decade. Each card has a short summary, why people recommend it and quotes from the HN thread; it links to the original and offers "Write your take", which opens a draft linking back to it.
+- **Reads** (`/reads`) — blog posts Hacker News readers discuss and recommend, some shared again across a decade. Each card has a short summary, why people recommend it and quotes from the HN thread; it links to the original and offers "Write your take", which opens a draft linking back to it. Published takes are listed on the read ("3 Lumina writers wrote about this"), each writer gets one take per read (the button becomes "Edit your take"), and a take's page names the read it answers and links the other takes.
 - **Rising this week** — topics and tags getting more attention than usual, on the home page.
 - **Highlights & private notes** — select any passage to highlight it or attach a note; all of them on one page.
 - **Table of contents** — for long posts, with the current section marked and "N min left".

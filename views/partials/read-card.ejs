@@ -11,7 +11,29 @@ const quotes = (r.quotes || []).slice(0, size === 'feature' ? 2 : 1);
 const fmt = (n) => (n || 0).toLocaleString('en-US');
 const wide = !!locals.wide;
 const showSummary = size === 'feature' || wide;
+const takes = r.takes || null;
+const takeCount = takes ? takes.count : 0;
+const mine = takes && takes.mine;
+const takeLabel = mine ? 'Edit your take' : (takeCount ? 'Add your take' : 'Write your take');
 %>
+<%# Published takes by Lumina writers. A <details> opens without any script. %>
+<% const takesBlock = function () { if (!takeCount) return ''; %>
+<details class="read-takes">
+    <summary class="read-takes__summary">
+        <span class="read-takes__faces" aria-hidden="true">
+            <% takes.writers.forEach(function (w) { %><img src="<%= w.pic %>" alt="" width="24" height="24" loading="lazy" data-fallback="/images/default-avatar.png"><% }) %>
+        </span>
+        <span class="read-takes__count"><%= takeCount === 1 ? '1 Lumina writer wrote about this' : takeCount + ' Lumina writers wrote about this' %></span>
+        <i class="fas fa-chevron-down read-takes__chev" aria-hidden="true"></i>
+    </summary>
+    <ul class="read-takes__list">
+        <% takes.list.forEach(function (t) { %>
+            <li><a href="<%= t.href %>"><%= t.title %></a> <span>by <%= t.writer %></span></li>
+        <% }) %>
+        <% if (takeCount > takes.list.length) { %><li class="read-takes__more">and <%= takeCount - takes.list.length %> more</li><% } %>
+    </ul>
+</details>
+<% return ''; } %>
 <% if (size === 'mini') { %>
     <article class="bento-tile read-mini">
         <p class="read-mini__label"><span class="reads-live" aria-hidden="true"></span> Discussed this week</p>
@@ -21,6 +43,7 @@ const showSummary = size === 'feature' || wide;
         </p>
         <h3 class="read-mini__title"><a href="<%= r.url %>" target="_blank" rel="noopener nofollow"><%= r.title %></a></h3>
         <% if (r.whyRead) { %><p class="read-mini__why"><%= r.whyRead %></p><% } %>
+        <%- takesBlock() %>
         <p class="read-mini__foot">
             <span class="read-verdict <%= verdictClass %>"><%= verdictText %></span>
             <a href="<%= hnUrl %>" target="_blank" rel="noopener nofollow"><i class="fas fa-comments" aria-hidden="true"></i> <%= fmt(r.comments) %> comments</a>
@@ -79,16 +102,20 @@ const showSummary = size === 'feature' || wide;
             </p>
         </div>
 
+        <%- takesBlock() %>
+
         <div class="read-card__actions">
             <a class="btn btn-dark btn-sm" href="<%= r.url %>" target="_blank" rel="noopener nofollow">Read the original <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
             <a class="read-link" href="<%= hnUrl %>" target="_blank" rel="noopener nofollow">HN discussion</a>
-            <% if (user) { %>
+            <% if (user && mine) { %>
+                <a class="read-link" href="/blog/edit/<%= mine %>"><i class="fas fa-pen-nib" aria-hidden="true"></i> <%= takeLabel %></a>
+            <% } else if (user) { %>
                 <form method="POST" action="/reads/<%= r._id %>/take" class="read-take">
                     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                    <button type="submit" class="read-link read-link--button"><i class="fas fa-pen-nib" aria-hidden="true"></i> Write your take</button>
+                    <button type="submit" class="read-link read-link--button"><i class="fas fa-pen-nib" aria-hidden="true"></i> <%= takeLabel %></button>
                 </form>
             <% } else { %>
-                <a class="read-link" href="/user/signin"><i class="fas fa-pen-nib" aria-hidden="true"></i> Write your take</a>
+                <a class="read-link" href="/user/signin"><i class="fas fa-pen-nib" aria-hidden="true"></i> <%= takeLabel %></a>
             <% } %>
         </div>
     </<%= size === 'feature' ? 'article' : 'li' %>>
