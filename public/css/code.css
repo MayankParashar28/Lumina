@@ -122,6 +122,8 @@ article pre .code-copy-btn:hover {
 .blog-body :not(pre) > code,
 article :not(pre) > code,
 .ql-editor :not(pre) > code {
+  /* Bootstrap's pink (#d63384) was 3.9:1 on this background; this is 6.5:1. */
+  color: #a3175f;
   background: rgba(127, 127, 160, 0.16);
   border: 1px solid var(--code-border);
   border-radius: 5px;

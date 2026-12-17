@@ -639,6 +639,7 @@ body {
     display: block;
 }
 
+.card-info h3,
 .card-info h4 {
     font-family: 'Inter', sans-serif;
     font-size: 1.15rem;
@@ -649,6 +650,7 @@ body {
     transition: color 0.3s ease;
 }
 
+.scroll-card:hover .card-info h3,
 .scroll-card:hover .card-info h4 {
     text-decoration: underline;
     /* Classic editorial hover */
@@ -682,7 +684,9 @@ body {
     font-size: 1.2rem;
     text-transform: uppercase;
     letter-spacing: 0.1em;
-    color: #888;
+    color: #666;
+    /* Readable in both themes: 62% of the text colour over the background. */
+    color: color-mix(in srgb, var(--text-color) 62%, var(--bg-color, #fff));
 }
 
 /* Footer CTA (Clean Static Layout) */

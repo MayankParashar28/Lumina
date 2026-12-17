@@ -1,7 +1,7 @@
 <nav class="floating-nav">
   <div class="nav-content">
     <!-- Mobile Toggle -->
-    <button class="mobile-menu-btn" data-action="toggleMobileMenu">
+    <button class="mobile-menu-btn" data-action="toggleMobileMenu" aria-label="Menu" aria-expanded="false">
       <i class="fas fa-bars"></i>
     </button>
 
@@ -50,7 +50,7 @@
       <% if (locals.user) { %>
         <!-- Search (Restricted to logged in users) -->
         <div class="search-trigger">
-          <button id="searchToggle" class="icon-btn">
+          <button id="searchToggle" class="icon-btn" aria-label="Search">
             <i class="fas fa-magnifying-glass"></i>
           </button>
           <form class="floating-search" method="GET" action="/blog/search" id="searchForm">
@@ -58,11 +58,11 @@
           </form>
         </div>
 
-        <a href="/blog/add-new" class="icon-btn" title="Write">
+        <a href="/blog/add-new" class="icon-btn" title="Write" aria-label="Write a story">
           <i class="fas fa-plus"></i>
         </a>
 
-        <a href="/notifications" class="icon-btn position-relative">
+        <a href="/notifications" class="icon-btn position-relative" aria-label="Notifications">
           <i class="far fa-bell"></i>
           <span id="notification-count" class="notification-dot" style="display: none;"></span>
         </a>
@@ -178,16 +178,20 @@
 <script nonce="<%= cspNonce %>">
   function toggleMobileMenu() {
     const nav = document.querySelector('.floating-nav');
-    const btnIcon = document.querySelector('.mobile-menu-btn i');
+    const btn = document.querySelector('.mobile-menu-btn');
+    const btnIcon = btn.querySelector('i');
     nav.classList.toggle('nav-open');
+    const open = nav.classList.contains('nav-open');
+    btn.setAttribute('aria-expanded', String(open));
+    btn.setAttribute('aria-label', open ? 'Close menu' : 'Menu');
 
-    if (nav.classList.contains('nav-open')) {
-      btnIcon.classList.replace('bi-list', 'bi-x-lg');
+    if (open) {
+      btnIcon.classList.replace('fa-bars', 'fa-xmark');
       // Lock <html>, not <body>: global.css clips overflow-x on <html>, so
       // <body>'s overflow never reaches the viewport and locking it did nothing.
       document.documentElement.style.overflow = 'hidden'; // Prevent scroll
     } else {
-      btnIcon.classList.replace('bi-x-lg', 'bi-list');
+      btnIcon.classList.replace('fa-xmark', 'fa-bars');
       document.documentElement.style.overflow = '';
     }
   }
@@ -230,7 +234,9 @@
 
     <!-- Scripts -->
     <% if (locals.realtimeEnabled && !locals.leanChrome) { %>
-    <script nonce="<%= cspNonce %>" src="/socket.io/socket.io.min.js"></script>
+    <%# defer: it no longer holds up drawing the page. The code that uses it
+        waits for DOMContentLoaded, which runs after deferred scripts. %>
+    <script nonce="<%= cspNonce %>" src="/socket.io/socket.io.min.js" defer></script>
     <% } %>
     <script nonce="<%= cspNonce %>">
       <% if (locals.user) { %>
@@ -386,7 +392,8 @@
 
       // 🔄 Real-Time Notifications (only when a real-time host is available)
       <% if (locals.user && locals.realtimeEnabled) { %>
-        if (typeof io === "function") {
+        document.addEventListener("DOMContentLoaded", () => {
+          if (typeof io !== "function") return;
           try {
             const socket = <%- locals.socketUrl ? `io("${locals.socketUrl}", ` : 'io(' %>{
               reconnectionAttempts: 2,
@@ -429,7 +436,7 @@
           } catch (e) {
             console.warn("Real-time notifications unavailable:", e);
           }
-        }
+        });
 
         function createToastContainer() {
           const div = document.createElement("div");

@@ -3,7 +3,7 @@
 
 <head>
     <%- include('./partials/header') %>
-        <link rel="stylesheet" href="/css/landing.css?v=3">
+        <link rel="stylesheet" href="/css/landing.css?v=4">
         <link rel="stylesheet" href="/css/blog-card.css">
         <style>
             html {
@@ -66,7 +66,7 @@
             </section>
 
             <!-- Marquee Section (Decorative) -->
-            <div class="marquee-section flow-left"
+            <div class="marquee-section flow-left" aria-hidden="true"
                 style="padding: 2rem 0; background: var(--bg-color); border-top: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color); overflow: hidden; white-space: nowrap;">
                 <div class="marquee-track" style="display: flex; animation: marquee 20s linear infinite;">
                     <span
@@ -131,7 +131,7 @@
         </section>
 
         <!-- Marquee Section Reverse -->
-        <div class="marquee-section flow-right">
+        <div class="marquee-section flow-right" aria-hidden="true">
             <div class="marquee-track">
                 <span>DESIGNED FOR WRITERS • BUILT FOR READERS • POWERED BY PASSION • </span>
                 <span>DESIGNED FOR WRITERS • BUILT FOR READERS • POWERED BY PASSION • </span>
@@ -162,9 +162,10 @@
                                         <span class="blog-cat">
                                             <%= blog.category || 'Thought' %>
                                         </span>
-                                        <h4>
+                                        <%# h3: under the "FRESH INK" h2, so headings do not skip a level. %>
+                                        <h3>
                                             <%= blog.title %>
-                                        </h4>
+                                        </h3>
                                     </div>
                                 </div>
                                 <% }) %>

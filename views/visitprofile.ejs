@@ -3,7 +3,7 @@
 
 <head>
     <%- include('./partials/header') %>
-        <link rel="stylesheet" href="/css/profile.css">
+        <link rel="stylesheet" href="/css/profile.css?v=11">
 </head>
 
 <body>
@@ -96,7 +96,7 @@
 
             <!-- Written Blogs (2-Column Grid) -->
             <section class="reading-list">
-                <h3 class="section-label">Selected Stories</h3>
+                <h2 class="section-label">Selected Stories</h2>
                 <% if (blogs && blogs.length> 0) { %>
                     <div class="public-story-grid">
                         <% blogs.forEach(blog=> { %>
