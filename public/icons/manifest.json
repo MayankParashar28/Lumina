@@ -1,5 +1,5 @@
 {
-  "css": "/icons/fa.571c16661e.css",
+  "css": "/icons/fa.4e3b76142b.css",
   "icons": [
     "arrow-left",
     "arrow-right",
@@ -33,6 +33,7 @@
     "closed-captioning",
     "code",
     "comment",
+    "comments",
     "compass",
     "compress",
     "copy",
@@ -49,6 +50,7 @@
     "file-lines",
     "film",
     "fingerprint",
+    "fire",
     "gear",
     "gift",
     "github",
