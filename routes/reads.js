@@ -86,8 +86,14 @@ async function frontExtras() {
     HnRead.countDocuments({ status: "ready" }),
     HnRead.distinct("site", { status: "ready" }),
   ]);
+  const featured = classics.length ? classics[day % classics.length] : null;
+  // A second classic lends its best quote to the quote tile: a different
+  // one from the featured read, turning over on its own rhythm.
+  const quoted = classics.filter((c) => c !== featured && c.quotes && c.quotes.length);
+  const from = quoted.length ? quoted[(day * 7 + 3) % quoted.length] : null;
   return {
-    featured: classics.length ? classics[day % classics.length] : null,
+    featured,
+    quote: from ? { ...from.quotes[0], read: { title: from.title, url: from.url, site: from.site } } : null,
     week,
     stats: { total, sites: sites.length, classics: classics.length },
   };
@@ -146,6 +152,7 @@ router.get("/", async (req, res) => {
       featured: extras ? decorate(extras.featured) : null,
       thisWeek: extras ? extras.week.map(decorate) : [],
       stats: extras ? extras.stats : null,
+      quoteOfDay: extras ? extras.quote : null,
       total,
       page,
       hasMore: page * PAGE_SIZE < total,

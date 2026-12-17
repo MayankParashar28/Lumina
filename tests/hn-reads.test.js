@@ -344,19 +344,19 @@ test("the front of /reads has a classic of the day, this week's busiest and the 
   await makeRead({ title: "Hidden Fresh", firstPostedAt: new Date(), status: "skipped" });
 
   const res = await request(ctx.app).get("/reads");
-  const feature = res.text.slice(res.text.indexOf('class="reads-feature"'), res.text.indexOf('class="reads-week"'));
+  const feature = res.text.slice(res.text.indexOf("reads-feature"), res.text.indexOf("bento-stat--posts"));
   assert.match(feature, /Classic of the day/);
   assert.match(feature, /Evergreen Essay/);
   assert.match(feature, /Shared on Hacker News in 9 different years/);
   assert.match(feature, /aria-label="Hacker News comments: 75% positive, 17% neutral, 8% critical"/);
   assert.match(feature, /class="read-badge read-badge--\d"[^>]*>E</, "letter badge from the site, skipping blog.");
 
-  const week = res.text.slice(res.text.indexOf('class="reads-week"'), res.text.indexOf('class="reads-browse"'));
+  const week = res.text.slice(res.text.indexOf('class="bento-tile read-mini"'), res.text.indexOf('class="reads-browse"'));
   assert.ok(week.indexOf("Fresh Two") !== -1 && week.indexOf("Fresh Two") < week.indexOf("Fresh One"), "busiest first");
   assert.doesNotMatch(week, /Hidden Fresh|Evergreen Essay/);
 
-  assert.match(res.text, /<strong>3<\/strong> posts worth reading/);
-  assert.match(res.text, /<strong>1<\/strong> classics shared for years/);
+  assert.match(res.text, /<strong>3<\/strong>\s*<span>posts worth reading<\/span>/);
+  assert.match(res.text, /<strong>1<\/strong>\s*<span>classics shared for years<\/span>/);
 
   // Filtered or paged lists are just the list.
   for (const url of ["/reads?view=evergreen", "/reads?topic=programming", "/reads?page=2"]) {
@@ -364,6 +364,7 @@ test("the front of /reads has a classic of the day, this week's busiest and the 
     assert.doesNotMatch(r.text, /Classic of the day|Discussed this week|posts worth reading/, url);
   }
   assert.ok(classic);
+  assert.match(res.text, /class="bento"/);
 });
 
 test("the pulse and badge helpers", () => {

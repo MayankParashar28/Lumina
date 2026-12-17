@@ -4,7 +4,7 @@
 <head>
     <%- include('./partials/header') %>
     <link rel="stylesheet" href="/css/ml.css?v=2">
-    <link rel="stylesheet" href="/css/reads.css?v=6">
+    <link rel="stylesheet" href="/css/reads.css?v=7">
 </head>
 
 <body>
@@ -15,44 +15,66 @@
     %>
 
     <main class="ml-page reads-page">
-        <header class="reads-hero">
-            <p class="reads-eyebrow"><i class="fas fa-fire" aria-hidden="true"></i> Picked by Hacker News readers</p>
-            <h1 class="reads-hero__title">Reads worth your time</h1>
-            <p class="reads-hero__sub">
-                The blog posts people keep recommending, some for over a decade.
-                Each card sums up the post and what readers said. Read the original, then write your take.
-            </p>
-            <% if (stats && stats.total) { %>
-                <ul class="reads-stats">
-                    <li><strong><%= stats.total.toLocaleString('en-US') %></strong> posts worth reading</li>
-                    <li><strong><%= stats.sites.toLocaleString('en-US') %></strong> independent blogs</li>
-                    <% if (stats.classics) { %><li><strong><%= stats.classics %></strong> classics shared for years</li><% } %>
-                </ul>
-            <% } %>
-        </header>
+        <% if (stats && stats.total) { %>
+            <div class="bento">
+                <header class="bento-tile bento-intro">
+                    <p class="reads-eyebrow"><i class="fas fa-fire" aria-hidden="true"></i> Picked by Hacker News readers</p>
+                    <h1 class="reads-hero__title">Reads worth your time</h1>
+                    <p class="reads-hero__sub">
+                        The blog posts people keep recommending, some for over a decade.
+                        Read the original, then write your take.
+                    </p>
+                </header>
 
-        <% if (featured) { %>
-            <section class="reads-feature" aria-label="Classic of the day">
-                <%- include('./partials/read-card', { r: featured, size: 'feature', link, user: me, csrfToken: token }) %>
-            </section>
-        <% } %>
+                <% if (featured) { %>
+                    <%- include('./partials/read-card', { r: featured, size: 'feature', link, user: me, csrfToken: token }) %>
+                <% } %>
 
-        <% if (thisWeek.length) { %>
-            <section class="reads-week" aria-labelledby="reads-week-title">
-                <div class="reads-section-head">
-                    <h2 id="reads-week-title"><span class="reads-live" aria-hidden="true"></span> Discussed this week</h2>
-                    <a href="<%= link({ view: 'week', page: 1 }) %>">See all <i class="fas fa-arrow-right" aria-hidden="true"></i></a>
-                </div>
-                <ul class="reads-week__grid">
-                    <% thisWeek.forEach(function (r) { %>
-                        <%- include('./partials/read-card', { r, size: 'mini', link, user: me, csrfToken: token }) %>
-                    <% }) %>
-                </ul>
-            </section>
+                <a class="bento-tile bento-stat bento-stat--posts" href="<%= link({ view: 'best', page: 1 }) %>#reads-browse-title">
+                    <strong><%= stats.total.toLocaleString('en-US') %></strong>
+                    <span>posts worth reading</span>
+                </a>
+                <a class="bento-tile bento-stat bento-stat--classics" href="<%= link({ view: 'evergreen', page: 1 }) %>">
+                    <strong><%= stats.classics %></strong>
+                    <span>classics shared for years</span>
+                </a>
+
+                <% if (quoteOfDay) { %>
+                    <figure class="bento-tile bento-quote">
+                        <p class="bento-quote__label">Overheard on Hacker News</p>
+                        <blockquote><p><%= quoteOfDay.text %></p></blockquote>
+                        <figcaption>
+                            <a href="https://news.ycombinator.com/item?id=<%= encodeURIComponent(quoteOfDay.commentId) %>" target="_blank" rel="noopener nofollow"><%= quoteOfDay.author %></a>,
+                            on <a href="<%= quoteOfDay.read.url %>" target="_blank" rel="noopener nofollow"><%= quoteOfDay.read.title %></a>
+                        </figcaption>
+                    </figure>
+                <% } %>
+
+                <% thisWeek.forEach(function (r) { %>
+                    <%- include('./partials/read-card', { r, size: 'mini', link, user: me, csrfToken: token }) %>
+                <% }) %>
+
+                <% if (topics.length) { %>
+                    <nav class="bento-tile bento-topics" aria-label="Topics with the most reads">
+                        <p class="bento-topics__label">Browse by topic</p>
+                        <ul>
+                            <% topics.slice().sort(function (a, b) { return b.n - a.n; }).slice(0, 5).forEach(function (t) { %>
+                                <li><a href="<%= link({ topic: t.slug, view: 'best', page: 1 }) %>"><span><%= t.name %></span> <span class="bento-topics__n"><%= t.n %></span></a></li>
+                            <% }) %>
+                        </ul>
+                        <% if (thisWeek.length) { %><a class="bento-topics__more" href="<%= link({ view: 'week', page: 1 }) %>">All of this week <i class="fas fa-arrow-right" aria-hidden="true"></i></a><% } %>
+                    </nav>
+                <% } %>
+            </div>
+        <% } else { %>
+            <header class="reads-hero">
+                <p class="reads-eyebrow"><i class="fas fa-fire" aria-hidden="true"></i> Picked by Hacker News readers</p>
+                <h1 class="reads-hero__title"><%= topic ? topic + ' reads' : 'Reads worth your time' %></h1>
+            </header>
         <% } %>
 
         <section class="reads-browse" aria-labelledby="reads-browse-title">
-            <h2 id="reads-browse-title" class="reads-browse__title"><%= featured || thisWeek.length ? 'Browse all reads' : 'All reads' %></h2>
+            <h2 id="reads-browse-title" class="reads-browse__title"><%= stats ? 'Browse all reads' : 'All reads' %></h2>
 
             <nav class="reads-views" aria-label="Choose a list">
                 <% views.forEach(function (v) { %>
@@ -85,8 +107,8 @@
                 </div>
             <% } else { %>
                 <ol class="reads-list">
-                    <% reads.forEach(function (r) { %>
-                        <%- include('./partials/read-card', { r, size: 'list', link, user: me, csrfToken: token }) %>
+                    <% reads.forEach(function (r, i) { %>
+                        <%- include('./partials/read-card', { r, size: 'list', wide: i % 5 === 0, link, user: me, csrfToken: token }) %>
                     <% }) %>
                 </ol>
 
