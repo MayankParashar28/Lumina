@@ -364,6 +364,7 @@ const PUBLIC_STATIC_PATHS = new Set([
   "/privacy",
   "/terms",
   "/topics",
+  "/reads",
 ]);
 // ⚡ Also the same for every signed-out visitor: a writer's public profile and a
 // topic's first page. They query Mongo on every hit (two to three round trips)
@@ -1088,6 +1089,7 @@ app.use("/notifications", notificationsRoute);
 app.use("/oauth", require("./routes/oauth"));
 app.use("/highlights", highlightsRoute);
 app.use("/topics", require("./routes/topics"));
+app.use("/reads", require("./routes/reads"));
 app.use("/earn", require("./routes/earn"));
 app.use("/writer", require("./routes/writerTools"));
 app.use("/ai", aiRoute);
@@ -1133,6 +1135,17 @@ if (process.env.NODE_ENV !== "test") {
     ensureFresh().catch((err) => logger.error("⚠️ Topic rebuild failed:", err.message));
   setTimeout(topicSweep, 2 * 60 * 1000).unref?.(); // after boot settles
   setInterval(topicSweep, 60 * 60 * 1000).unref?.();
+}
+
+// 📰 HN Reads: every hour, check Hacker News for newly discussed blog posts
+// and have Gemini write cards for a few of them (services/hnReads.js).
+// HN_READS=off turns it off.
+if (process.env.NODE_ENV !== "test") {
+  const hnReads = require("./services/hnReads");
+  const readsSweep = () =>
+    hnReads.sweep().catch((err) => logger.error("⚠️ HN Reads sweep failed:", err.message));
+  setTimeout(readsSweep, 3 * 60 * 1000).unref?.(); // after boot and the topic rebuild
+  setInterval(readsSweep, 60 * 60 * 1000).unref?.();
 }
 
 // 🏃 Keep-Alive Ping — prevents Render free-tier from spinning down after 15 min of inactivity.
