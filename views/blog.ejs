@@ -19,7 +19,7 @@
 <script defer src="<%= vendor.hljs %>/highlight.min.js"></script>
 <script defer src="/javascript/code-blocks.js?v=1"></script>
 <script defer src="/javascript/follow.js?v=1"></script>
-<link rel="stylesheet" href="/css/reader.css?v=3">
+<link rel="stylesheet" href="/css/reader.css?v=4">
 <script defer src="/javascript/post-toc.js?v=2"></script>
 <% if (!locals.isPreview) { %>
 <script defer src="/javascript/read-tracker.js?v=1"></script>
@@ -226,6 +226,25 @@
                     <!-- Made through /mcp by an AI agent the author connected. -->
                     <p class="agent-note"><i class="fa-solid fa-robot" aria-hidden="true"></i>
                         Written with the help of an AI agent<%= blog.agentName ? ' (' + blog.agentName + ')' : '' %>.</p>
+                <% } %>
+                <% if (locals.takeOf) { %>
+                    <!-- This post is a take on an HN Read (/reads). -->
+                    <aside class="take-of" aria-label="What this post responds to">
+                        <p class="take-of__label"><i class="fas fa-pen-nib" aria-hidden="true"></i> A take from <a href="/reads">Lumina Reads</a></p>
+                        <p class="take-of__read">
+                            Responding to <a href="<%= takeOf.url %>" target="_blank" rel="noopener nofollow"><%= takeOf.title %></a>
+                            <span class="take-of__site">(<%= takeOf.site %>)</span>,
+                            discussed on <a href="<%= takeOf.hnUrl %>" target="_blank" rel="noopener nofollow">Hacker News</a>.
+                        </p>
+                        <% if (takeOf.others.length) { %>
+                            <p class="take-of__others-label">Other takes</p>
+                            <ul class="take-of__others">
+                                <% takeOf.others.forEach(function (o) { %>
+                                    <li><a href="<%= o.href %>"><%= o.title %></a> <span>by <%= o.writer %></span></li>
+                                <% }) %>
+                            </ul>
+                        <% } %>
+                    </aside>
                 <% } %>
             </header>
 

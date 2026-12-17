@@ -41,6 +41,8 @@ function bustBlog(...keys) {
     if (key) store.delete(`/blog/${key}`);
   }
   store.delete("/");
+  // The post may be a take on a read, listed on /reads.
+  store.delete("/reads");
 }
 
 function clear() { store.clear(); }

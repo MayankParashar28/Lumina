@@ -358,3 +358,27 @@ mark.hl.hl--flash {
     font-size: 0.85rem;
     color: #6b7280;
 }
+
+/* ---------- "A take from Lumina Reads" (posts started from /reads) ---------- */
+.take-of {
+    max-width: 640px;
+    margin: 1.25rem auto 0;
+    padding: 0.9rem 1.1rem;
+    border-radius: 16px;
+    background: #f5f3ff;
+    color: #312e81;
+    text-align: left;
+    font-size: 0.9rem;
+    line-height: 1.55;
+}
+
+.take-of p { margin: 0; }
+.take-of a { color: #1e1b4b; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.take-of__label { margin-bottom: 0.35rem !important; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #4338ca; }
+.take-of__label a { color: inherit; }
+.take-of__site { color: #4f46e5; }
+.take-of__others-label { margin-top: 0.7rem !important; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #4338ca; }
+.take-of__others { list-style: none; margin: 0.25rem 0 0; padding: 0; }
+.take-of__others li { padding: 0.3rem 0; border-top: 1px solid #e0e7ff; }
+.take-of__others li:first-child { border-top: 0; }
+.take-of__others span { color: #4f46e5; }

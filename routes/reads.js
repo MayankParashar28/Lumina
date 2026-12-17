@@ -99,6 +99,50 @@ async function frontExtras() {
   };
 }
 
+// Published takes by Lumina writers on these reads, grouped by read.
+//
+// One query for the whole page, not one per tile. Only published posts by
+// writers in good standing count; a draft, a deleted post or a banned writer's
+// post drops off on the next render. Most liked first, then newest.
+const TAKES_SHOWN = 5;
+async function takesFor(readIds, me) {
+  const out = new Map();
+  if (!readIds.length) return out;
+  const [posts, mine] = await Promise.all([
+    Blog.find({ basedOnRead: { $in: readIds }, status: "published" })
+      .sort({ likes: -1, createdAt: -1 })
+      .limit(500)
+      .select("title slug createdBy likes createdAt basedOnRead")
+      .populate("createdBy", "fullName profilePic status")
+      .lean(),
+    me
+      ? Blog.find({ basedOnRead: { $in: readIds }, createdBy: me, status: { $in: ["draft", "published", "private", "scheduled"] } })
+          .select("_id basedOnRead")
+          .lean()
+      : [],
+  ]);
+  for (const p of posts) {
+    const w = p.createdBy;
+    if (!w || (w.status && w.status !== "active")) continue;
+    const key = String(p.basedOnRead);
+    if (!out.has(key)) out.set(key, { count: 0, list: [], writers: [], mine: null });
+    const t = out.get(key);
+    t.count += 1;
+    if (t.list.length < TAKES_SHOWN) {
+      t.list.push({ title: p.title, href: `/blog/${p.slug || p._id}`, writer: w.fullName || "A Lumina writer" });
+    }
+    if (t.writers.length < 3 && !t.writers.some((x) => String(x._id) === String(w._id))) {
+      t.writers.push({ _id: w._id, name: w.fullName || "", pic: w.profilePic || "/images/default-avatar.png" });
+    }
+  }
+  for (const m of mine) {
+    const key = String(m.basedOnRead);
+    if (!out.has(key)) out.set(key, { count: 0, list: [], writers: [], mine: null });
+    out.get(key).mine = String(m._id);
+  }
+  return out;
+}
+
 router.get("/", async (req, res) => {
   try {
     const view = VIEWS[req.query.view] ? req.query.view : "best";
@@ -139,7 +183,10 @@ router.get("/", async (req, res) => {
       return "/reads" + (s ? "?" + s : "");
     };
 
-    const decorate = (r) => r && { ...r, badge: badgeFor(r.site), pulse: pulseOf(r.labels) };
+    const shown = [...reads, ...(extras ? [extras.featured, ...extras.week] : [])].filter(Boolean);
+    const takes = await takesFor([...new Set(shown.map((r) => String(r._id)))], req.user && req.user._id);
+    const decorate = (r) =>
+      r && { ...r, badge: badgeFor(r.site), pulse: pulseOf(r.labels), takes: takes.get(String(r._id)) || null };
 
     res.render("reads", {
       title: topic ? `${topic} reads from Hacker News - Lumina` : "Reads: the blog posts Hacker News recommends - Lumina",
@@ -180,9 +227,17 @@ router.post("/:id/take", async (req, res, next) => {
     if (!read) return next();
 
     const title = `My take on "${read.title}"`.slice(0, 200);
-    // A double click, or coming back to it later: reuse the draft already made.
-    const existing = await Blog.findOne({ createdBy: req.user._id, status: "draft", title }).select("_id").lean();
+    // One take per writer per read: a double click, coming back later or a
+    // take already published all open the writer's existing post.
+    const existing = await Blog.findOne({ createdBy: req.user._id, basedOnRead: read._id }).select("_id").lean();
     if (existing) return res.redirect(`/blog/edit/${existing._id}`);
+    // A draft made before posts were linked to reads: link it and reuse it.
+    const legacy = await Blog.findOneAndUpdate(
+      { createdBy: req.user._id, status: "draft", title, basedOnRead: { $exists: false } },
+      { $set: { basedOnRead: read._id } },
+      { new: true }
+    ).select("_id").lean();
+    if (legacy) return res.redirect(`/blog/edit/${legacy._id}`);
 
     const body = sanitizePostBody(
       `<blockquote><p>Responding to <a href="${esc(read.url)}">${esc(read.title)}</a> (${esc(read.site)}), ` +
@@ -196,6 +251,7 @@ router.post("/:id/take", async (req, res, next) => {
       createdBy: req.user._id,
       status: "draft",
       embedding: [],
+      basedOnRead: read._id,
     });
     return res.redirect(`/blog/edit/${draft._id}`);
   } catch (err) {
@@ -206,4 +262,4 @@ router.post("/:id/take", async (req, res, next) => {
 });
 
 module.exports = router;
-module.exports._test = { topicSlug, CATEGORY_FOR, badgeFor, pulseOf };
+module.exports._test = { topicSlug, CATEGORY_FOR, badgeFor, pulseOf, takesFor };

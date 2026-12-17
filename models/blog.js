@@ -109,6 +109,10 @@ const blogSchema = new mongoose.Schema(
     // Which embedding model produced `embedding` (vectors from different models
     // can't be compared; see services/ai.js and scripts/generate-embeddings.js).
     embeddingModel: { type: String },
+    // The HN Read this post responds to, when it was started from "Write your
+    // take" on /reads. Set once when the draft is made, never by the editor, so
+    // the writer can retitle the post and it stays linked.
+    basedOnRead: { type: mongoose.Schema.Types.ObjectId, ref: "HnRead" },
     // Automatic topic (services/ml/topics.js); null until topics are built.
     topic: { type: mongoose.Schema.Types.ObjectId, ref: "topic", index: true },
     embedding: {
@@ -213,6 +217,9 @@ blogSchema.index({ createdBy: 1, createdAt: -1 });
 
 // The scheduler polls this shape every minute looking for posts that are due.
 blogSchema.index({ status: 1, publishAt: 1 });
+// Takes on a read: "published takes on these 20 reads" for /reads, and "my
+// take on this read" for Write your take. Sparse: most posts are not takes.
+blogSchema.index({ basedOnRead: 1, status: 1 }, { sparse: true });
 
 // slug already has a unique sparse index from the field definition above.
 

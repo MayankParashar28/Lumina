@@ -452,3 +452,131 @@ test("Write your take needs a signed-in writer, a CSRF token and a shown read", 
   assert.equal(bad.status, 404);
   assert.equal(await ctx.Blog.countDocuments({ createdBy: user._id }), 0);
 });
+
+// ── Takes by Lumina writers on a read ───────────────────────────────────────
+
+const makeTake = (read, user, over = {}) =>
+  ctx.Blog.create({
+    title: `Take ${++seq} on ${read.title}`,
+    body: "<p>What I think about it, in some detail.</p>",
+    createdBy: user._id,
+    status: "published",
+    basedOnRead: read._id,
+    embedding: [],
+    ...over,
+  });
+
+test("a read shows the published takes on it, and only those", async () => {
+  const read = await makeRead({ title: "Taken Read" });
+  const plain = await makeRead({ title: "Untaken Read" });
+  const a = await makeUser();
+  const b = await makeUser();
+  const banned = await makeUser();
+  await ctx.User.updateOne({ _id: banned._id }, { $set: { status: "banned" } });
+
+  await makeTake(read, a, { title: "Alpha take", likes: 1 });
+  await makeTake(read, b, { title: "Beta take", likes: 9 });
+  await makeTake(read, a, { title: "Draft take", status: "draft" });
+  await makeTake(read, banned, { title: "Banned take" });
+  await makeTake(plain, a, { title: "Private take", status: "private" });
+
+  const res = await request(ctx.app).get("/reads");
+  assert.equal(res.status, 200);
+  const tile = res.text.slice(res.text.indexOf("Taken Read"));
+  const block = tile.slice(tile.indexOf('class="read-takes"'), tile.indexOf("</details>"));
+  assert.match(block, /2 Lumina writers wrote about this/);
+  assert.ok(block.indexOf("Beta take") !== -1 && block.indexOf("Beta take") < block.indexOf("Alpha take"), "most liked first");
+  assert.doesNotMatch(res.text, /Draft take|Banned take|Private take/);
+  assert.match(tile, /href="\/user\/signin"[^>]*>\s*<i[^>]*><\/i> Add your take/);
+
+  const untaken = res.text.slice(res.text.indexOf("Untaken Read"));
+  assert.ok(untaken.indexOf("read-takes") === -1 || untaken.indexOf("read-takes") > untaken.indexOf("</li>"), "no takes block on a read nobody wrote about");
+  assert.match(untaken, /Write your take/);
+});
+
+test("a writer's own take turns the button into Edit your take", async () => {
+  const read = await makeRead({ title: "Mine Read" });
+  const user = await makeUser();
+  const take = await makeTake(read, user, { status: "draft" });
+
+  const res = await request(ctx.app).get("/reads").set("Cookie", authCookie(user));
+  assert.match(res.text, new RegExp(`href="/blog/edit/${take._id}"[^>]*>\\s*<i[^>]*></i> Edit your take`));
+  assert.doesNotMatch(res.text, new RegExp(`action="/reads/${read._id}/take"`));
+
+  // Published or not, Write your take opens the same post: one take per writer.
+  await ctx.Blog.updateOne({ _id: take._id }, { $set: { status: "published" } });
+  const { token, cookie } = await csrfFor(request, ctx.app);
+  const again = await request(ctx.app)
+    .post(`/reads/${read._id}/take`)
+    .set("Cookie", `${cookie}; ${authCookie(user)}`)
+    .set("x-csrf-token", token);
+  assert.equal(again.headers.location, `/blog/edit/${take._id}`);
+  assert.equal(await ctx.Blog.countDocuments({ createdBy: user._id }), 1);
+});
+
+test("new takes are linked to their read, and an older draft is linked and reused", async () => {
+  const read = await makeRead({ title: "Linked Read" });
+  const user = await makeUser();
+  const { token, cookie } = await csrfFor(request, ctx.app);
+  const post = (id) =>
+    request(ctx.app).post(`/reads/${id}/take`).set("Cookie", `${cookie}; ${authCookie(user)}`).set("x-csrf-token", token);
+
+  const res = await post(read._id);
+  const draft = await ctx.Blog.findById(res.headers.location.split("/").pop()).lean();
+  assert.equal(String(draft.basedOnRead), String(read._id));
+
+  const old = await makeRead({ title: "Older Read" });
+  const legacy = await ctx.Blog.create({
+    title: 'My take on "Older Read"', body: "<p>x</p>", createdBy: user._id, status: "draft", embedding: [],
+  });
+  const reused = await post(old._id);
+  assert.equal(reused.headers.location, `/blog/edit/${legacy._id}`);
+  assert.equal(String((await ctx.Blog.findById(legacy._id).lean()).basedOnRead), String(old._id));
+});
+
+test("takes written before the link existed are linked once, from the link in their opening quote", async () => {
+  const read = await makeRead({ title: "Back Read", url: "https://back.example/a?x=1&y=2", urlKey: "back.example/a?x=1&y=2" });
+  const user = await makeUser();
+  const old = await ctx.Blog.create({
+    title: 'My take on "Back Read" (edited)',
+    body: '<blockquote><p>Responding to <a href="https://back.example/a?x=1&amp;y=2">Back Read</a> (back.example)</p></blockquote><p>Mine.</p>',
+    createdBy: user._id, status: "published", embedding: [],
+  });
+  const other = await ctx.Blog.create({
+    title: 'My take on "Something else"', body: "<p>No link here.</p>", createdBy: user._id, status: "draft", embedding: [],
+  });
+  assert.equal(await hn.linkOldTakes(), 1);
+  assert.equal(String((await ctx.Blog.findById(old._id).lean()).basedOnRead), String(read._id));
+  assert.equal((await ctx.Blog.findById(other._id).lean()).basedOnRead, undefined);
+  assert.equal(await hn.linkOldTakes(), 0, "nothing left to link");
+});
+
+test("a take's page names the read it answers and lists other takes", async () => {
+  const read = await makeRead({ title: "Answered Read", site: "answered.example" });
+  const a = await makeUser();
+  const b = await makeUser();
+  const mine = await makeTake(read, a, { title: "My Answer" });
+  await makeTake(read, b, { title: "Their Answer" });
+  await makeTake(read, b, { title: "Their Draft", status: "draft" });
+
+  const res = await request(ctx.app).get(`/blog/${mine.slug}`);
+  assert.equal(res.status, 200);
+  const box = res.text.slice(res.text.indexOf('class="take-of"'), res.text.indexOf("</aside>", res.text.indexOf('class="take-of"')));
+  assert.match(box, /Answered Read/);
+  assert.match(box, new RegExp(`href="${read.url}"`));
+  assert.match(box, /news\.ycombinator\.com\/item\?id=/);
+  assert.match(box, /Their Answer/);
+  assert.doesNotMatch(box, /My Answer|Their Draft/);
+
+  // A read taken off the list: the post stays, the box goes.
+  await HnRead.updateOne({ _id: read._id }, { $set: { status: "skipped" } });
+  pageCache.clear(); // anonymous pages are cached for a minute
+  const after = await request(ctx.app).get(`/blog/${mine.slug}`);
+  assert.doesNotMatch(after.text, /class="take-of"/);
+});
+
+test("a post changing clears the cached /reads page", () => {
+  pageCache.set("/reads", "x", "text/html", "n");
+  pageCache.bustBlog("abc");
+  assert.equal(pageCache.get("/reads"), null);
+});

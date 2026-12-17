@@ -351,6 +351,34 @@ async function seedIfNeeded(file = SEED_FILE) {
 
 // ── the hourly sweep ────────────────────────────────────────────────────────
 
+// Takes started before posts were linked to their read carry only a link in
+// the opening quote that "Write your take" writes. Link those once per process;
+// after that every new take is linked when its draft is made.
+const TAKE_LINK_RE = /Responding to <a [^>]*href="([^"]+)"/;
+let takesLinked = false;
+async function linkOldTakes() {
+  const Blog = require("../models/blog");
+  const posts = await Blog.find({ basedOnRead: { $exists: false }, title: /^My take on "/ })
+    .select("_id body")
+    .limit(2000)
+    .lean();
+  let linked = 0;
+  for (const p of posts) {
+    const m = TAKE_LINK_RE.exec(p.body || "");
+    if (!m) continue;
+    const url = decode(m[1]);
+    const read = await HnRead.findOne({ $or: [{ url }, { urlKey: urlKey(url) }] }).select("_id").lean();
+    if (!read) continue;
+    await Blog.updateOne({ _id: p._id, basedOnRead: { $exists: false } }, { $set: { basedOnRead: read._id } });
+    linked += 1;
+  }
+  if (linked) {
+    pageCache.bust("/reads");
+    logger.info(`HN Reads: linked ${linked} earlier takes to their reads`);
+  }
+  return linked;
+}
+
 let running = false;
 let lastDiscover = 0;
 
@@ -359,6 +387,10 @@ async function sweep() {
   running = true;
   try {
     const seeded = await seedIfNeeded();
+    if (!takesLinked) {
+      takesLinked = true;
+      await linkOldTakes().catch((err) => logger.warn(`HN Reads: could not link earlier takes (${err.message})`));
+    }
     let found = 0;
     if (now() - lastDiscover > DISCOVER_EVERY_MS) {
       lastDiscover = now();
@@ -383,6 +415,7 @@ module.exports = {
   seedIfNeeded,
   discoverRecent,
   labelPending,
+  linkOldTakes,
   loadThread,
   parseLabel,
   buildPrompt,
@@ -393,7 +426,7 @@ module.exports = {
     setFetch(fn) { fetchImpl = fn || ((...a) => fetch(...a)); },
     setGenerate(fn) { generate = fn || ((...a) => llm.generate(...a)); },
     setNow(fn) { now = fn || (() => Date.now()); },
-    reset() { running = false; lastDiscover = 0; },
+    reset() { running = false; lastDiscover = 0; takesLinked = false; },
     seedDocs,
   },
 };

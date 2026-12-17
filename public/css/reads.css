@@ -365,6 +365,47 @@
 .read-card--feature .read-card__why { font-size: 1.05rem; }
 .read-card--feature .read-quote { background: #ffffff; border: 1px solid #f1e3c8; }
 
+/* ── Takes by Lumina writers on a read ────────────────────────────────── */
+
+.read-takes { margin: 0 0 1rem; border-radius: 14px; background: #f5f3ff; color: #3730a3; }
+.read-mini .read-takes { margin: 0 0 0.9rem; }
+
+.read-takes__summary {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 44px;
+    padding: 0.35rem 0.85rem;
+    cursor: pointer;
+    list-style: none;
+    font-size: 0.85rem;
+    font-weight: 700;
+}
+
+.read-takes__summary::-webkit-details-marker { display: none; }
+.read-takes__summary:focus-visible { outline: 2px solid #4f46e5; outline-offset: 2px; border-radius: 14px; }
+.read-takes__faces { display: inline-flex; flex: 0 0 auto; }
+
+.read-takes__faces img {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 2px solid #f5f3ff;
+    object-fit: cover;
+    background: #e0e7ff;
+}
+
+.read-takes__faces img + img { margin-left: -8px; }
+.read-takes__count { flex: 1 1 auto; min-width: 0; }
+.read-takes__chev { flex: 0 0 auto; font-size: 0.75rem; transition: transform 0.15s ease; }
+.read-takes[open] .read-takes__chev { transform: rotate(180deg); }
+
+.read-takes__list { list-style: none; margin: 0; padding: 0 0.85rem 0.7rem; }
+.read-takes__list li { padding: 0.4rem 0; border-top: 1px solid #e0e7ff; font-size: 0.85rem; line-height: 1.4; color: #4338ca; }
+.read-takes__list a { color: #1e1b4b; font-weight: 700; text-decoration: none; overflow-wrap: anywhere; }
+.read-takes__list a:hover { text-decoration: underline; }
+.read-takes__more { font-style: italic; }
+
 /* ── All reads: tiles in two columns, every fifth one full width ──────── */
 
 .reads-browse__title { margin: 0 0 0.5rem; font-size: 1.35rem; font-weight: 800; letter-spacing: -0.01em; }
@@ -411,6 +452,7 @@
 
 @media (prefers-reduced-motion: reduce) {
     .reads-live { animation: none; }
+    .read-takes__chev { transition: none; }
     .bento-stat, .read-mini { transition: none; }
     .bento-stat:hover, .read-mini:hover { transform: none; }
 }

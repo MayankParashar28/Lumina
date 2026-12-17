@@ -5,6 +5,7 @@ const moment = require("moment"); // Ensure moment is imported
 const User = require("../models/user");
 const Comment = require("../models/comment");
 const Blog = require("../models/blog");
+const HnRead = require("../models/hnRead");
 const marked = require("marked");
 const { error } = require("console");
 const Notification = require("../models/Notification");
@@ -422,6 +423,20 @@ router.get("/:idOrSlug", async (req, res) => {
             .lean(),
         ])
       : null;
+    // A take on an HN Read: the read it answers, and a few other writers'
+    // takes on it, for the box under the title.
+    const readP = blog.basedOnRead
+      ? Promise.all([
+          HnRead.findOne({ _id: blog.basedOnRead, status: "ready" }).select("title url site hnId").lean(),
+          Blog.find({ basedOnRead: blog.basedOnRead, status: "published", _id: { $ne: blog._id } })
+            .sort({ likes: -1, createdAt: -1 })
+            .limit(3)
+            .select("title slug createdBy")
+            .populate("createdBy", "fullName status")
+            .lean(),
+        ])
+      : null;
+    if (readP) readP.catch(() => {});
     // Keep an unawaited rejection from crashing the process; the awaits below
     // still see the error.
     commentsP.catch(() => {});
@@ -593,7 +608,24 @@ router.get("/:idOrSlug", async (req, res) => {
       }
     }
 
+    let takeOf = null;
+    if (readP) {
+      const [read, others] = await readP.catch(() => [null, []]);
+      if (read) {
+        takeOf = {
+          title: read.title,
+          url: read.url,
+          site: read.site,
+          hnUrl: `https://news.ycombinator.com/item?id=${encodeURIComponent(read.hnId)}`,
+          others: others
+            .filter((o) => o.createdBy && (!o.createdBy.status || o.createdBy.status === "active"))
+            .map((o) => ({ title: o.title, href: `/blog/${o.slug || o._id}`, writer: o.createdBy.fullName || "A Lumina writer" })),
+        };
+      }
+    }
+
     return res.render("blog", {
+      takeOf,
       title: blog.title,
       metaDescription: metaDescription,
       canonicalPath,
