@@ -1,5 +1,5 @@
 {
-  "css": "/icons/fa.4e3b76142b.css",
+  "css": "/icons/fa.d1018ea21a.css",
   "icons": [
     "arrow-left",
     "arrow-right",
@@ -32,6 +32,7 @@
     "clock-rotate-left",
     "closed-captioning",
     "code",
+    "coins",
     "comment",
     "comments",
     "compass",
@@ -46,6 +47,7 @@
     "expand",
     "eye",
     "facebook-f",
+    "feather",
     "file-alt",
     "file-lines",
     "film",

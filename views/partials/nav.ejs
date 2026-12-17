@@ -1,7 +1,7 @@
 <nav class="floating-nav">
   <div class="nav-content">
     <!-- Mobile Toggle -->
-    <button class="mobile-menu-btn" data-action="toggleMobileMenu" aria-label="Menu" aria-expanded="false">
+    <button class="mobile-menu-btn" data-action="toggleMobileMenu" aria-label="Menu" aria-expanded="false" aria-controls="site-menu">
       <i class="fas fa-bars"></i>
     </button>
 
@@ -10,32 +10,42 @@
       <span class="brand-name">Lumina</span>
     </a>
 
-    <!-- Center Links -->
-    <ul class="nav-links">
+    <!-- Center links. On phones this list is the menu sheet the 3-line button
+         opens; the icon, the description and the chevron only show there. -->
+    <ul class="nav-links" id="site-menu">
       <li>
-        <a href="/"
-          class="nav-link-custom <%= (locals.path === '/' || locals.path.startsWith('/blog')) ? 'active' : '' %>">
-          Blogs
+        <a href="/" class="nav-link-custom <%= (locals.path === '/' || locals.path.startsWith('/blog')) ? 'active' : '' %>"<%- (locals.path === '/' || locals.path.startsWith('/blog')) ? ' aria-current="page"' : '' %>>
+          <span class="nav-link-icon" aria-hidden="true"><i class="fas fa-feather"></i></span>
+          <span class="nav-link-text"><span class="nav-link-label">Blogs</span><span class="nav-link-desc">Latest stories from writers</span></span>
+          <i class="fas fa-chevron-right nav-link-chev" aria-hidden="true"></i>
         </a>
       </li>
       <li>
-        <a href="/topics" class="nav-link-custom <%= (locals.path || '').startsWith('/topics') ? 'active' : '' %>">
-          Topics
+        <a href="/topics" class="nav-link-custom <%= (locals.path || '').startsWith('/topics') ? 'active' : '' %>"<%- (locals.path || '').startsWith('/topics') ? ' aria-current="page"' : '' %>>
+          <span class="nav-link-icon" aria-hidden="true"><i class="fas fa-hashtag"></i></span>
+          <span class="nav-link-text"><span class="nav-link-label">Topics</span><span class="nav-link-desc">Browse by subject</span></span>
+          <i class="fas fa-chevron-right nav-link-chev" aria-hidden="true"></i>
         </a>
       </li>
       <li>
-        <a href="/reads" class="nav-link-custom <%= (locals.path || '').startsWith('/reads') ? 'active' : '' %>">
-          Reads
+        <a href="/reads" class="nav-link-custom <%= (locals.path || '').startsWith('/reads') ? 'active' : '' %>"<%- (locals.path || '').startsWith('/reads') ? ' aria-current="page"' : '' %>>
+          <span class="nav-link-icon" aria-hidden="true"><i class="fas fa-book-open"></i></span>
+          <span class="nav-link-text"><span class="nav-link-label">Reads</span><span class="nav-link-desc">Posts worth your time</span></span>
+          <i class="fas fa-chevron-right nav-link-chev" aria-hidden="true"></i>
         </a>
       </li>
       <li>
-        <a href="/earn?src=nav" class="nav-link-custom <%= (locals.path || '').startsWith('/earn') ? 'active' : '' %>">
-          Earn
+        <a href="/earn?src=nav" class="nav-link-custom <%= (locals.path || '').startsWith('/earn') ? 'active' : '' %>"<%- (locals.path || '').startsWith('/earn') ? ' aria-current="page"' : '' %>>
+          <span class="nav-link-icon" aria-hidden="true"><i class="fas fa-coins"></i></span>
+          <span class="nav-link-text"><span class="nav-link-label">Earn</span><span class="nav-link-desc">Get paid for your writing</span></span>
+          <i class="fas fa-chevron-right nav-link-chev" aria-hidden="true"></i>
         </a>
       </li>
       <li>
-        <a href="/mission" class="nav-link-custom <%= (locals.path === '/mission' || locals.path === '/about') ? 'active' : '' %>">
-          Mission
+        <a href="/mission" class="nav-link-custom <%= (locals.path === '/mission' || locals.path === '/about') ? 'active' : '' %>"<%- (locals.path === '/mission' || locals.path === '/about') ? ' aria-current="page"' : '' %>>
+          <span class="nav-link-icon" aria-hidden="true"><i class="fas fa-compass"></i></span>
+          <span class="nav-link-text"><span class="nav-link-label">Mission</span><span class="nav-link-desc">Why Lumina exists</span></span>
+          <i class="fas fa-chevron-right nav-link-chev" aria-hidden="true"></i>
         </a>
       </li>
       <% if (locals.user) { %>
@@ -47,6 +57,14 @@
           </form>
         </li>
       <% } %>
+      <li class="nav-menu-foot">
+        <% if (locals.user) { %>
+          <a href="/blog/add-new" class="nav-menu-cta"><i class="fas fa-pen-nib" aria-hidden="true"></i> Write a story</a>
+        <% } else { %>
+          <a href="/user/signup" class="nav-menu-cta">Get started, it's free</a>
+          <p class="nav-menu-sub">Already have an account? <a href="/user/signin">Sign in</a></p>
+        <% } %>
+      </li>
     </ul>
 
     <!-- Right Actions -->
@@ -192,6 +210,8 @@
 
     if (open) {
       btnIcon.classList.replace('fa-bars', 'fa-xmark');
+      const first = nav.querySelector('.nav-links a, .nav-links input');
+      if (first) setTimeout(function () { first.focus({ preventScroll: true }); }, 50);
       // Lock <html>, not <body>: global.css clips overflow-x on <html>, so
       // <body>'s overflow never reaches the viewport and locking it did nothing.
       document.documentElement.style.overflow = 'hidden'; // Prevent scroll
@@ -200,6 +220,19 @@
       document.documentElement.style.overflow = '';
     }
   }
+  // Escape closes the menu and gives focus back to the button.
+  document.addEventListener('keydown', function (e) {
+    const nav = document.querySelector('.floating-nav');
+    if (e.key === 'Escape' && nav && nav.classList.contains('nav-open')) {
+      toggleMobileMenu();
+      document.querySelector('.mobile-menu-btn').focus();
+    }
+  });
+  // Coming back with the browser's Back button should not find it still open.
+  window.addEventListener('pageshow', function () {
+    const nav = document.querySelector('.floating-nav');
+    if (nav && nav.classList.contains('nav-open')) toggleMobileMenu();
+  });
 </script>
 
 <!-- Global Flash Messages (Toasts) -->
