@@ -39,6 +39,60 @@ const esc = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const topicSlug = (t) => t.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const TOPIC_BY_SLUG = new Map(HnRead.TOPICS.map((t) => [topicSlug(t), t]));
 
+const CARD_FIELDS = "url title site hnId points comments yearsShared firstPostedAt topic summary whyRead verdict quotes labels";
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// A letter badge per site, coloured from its name, so the list has some
+// colour without loading anything from the sites themselves.
+function badgeFor(site) {
+  const s = String(site || "").replace(/^(blog|www|m)\./, "");
+  const letter = (s.match(/[a-z0-9]/i) || ["?"])[0].toUpperCase();
+  let h = 0;
+  for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return { letter, tone: h % 8 }; // .read-badge--0 ... --7 in reads.css
+}
+
+// How the HN comments Gemini read split up, as whole percentages.
+function pulseOf(labels) {
+  const l = labels || {};
+  const parts = {
+    positive: (l.recommend || 0) + (l.praise || 0),
+    neutral: (l.neutral || 0) + (l.joke || 0),
+    critical: l.criticism || 0,
+  };
+  const total = parts.positive + parts.neutral + parts.critical;
+  if (!total) return null;
+  const pct = (n) => Math.round((n / total) * 100);
+  const positive = pct(parts.positive);
+  const critical = pct(parts.critical);
+  return { positive, critical, neutral: Math.max(0, 100 - positive - critical) };
+}
+
+// The pick of the day turns over among the 30 most re-shared classics, the
+// same one for everyone all day.
+async function frontExtras() {
+  const day = Math.floor(Date.now() / DAY_MS);
+  const [classics, week, total, sites] = await Promise.all([
+    HnRead.find({ status: "ready", yearsShared: { $gte: 3 } })
+      .sort({ yearsShared: -1, comments: -1, _id: 1 })
+      .limit(30)
+      .select(CARD_FIELDS)
+      .lean(),
+    HnRead.find({ status: "ready", firstPostedAt: { $gte: new Date(Date.now() - WEEK_MS) } })
+      .sort({ comments: -1, _id: 1 })
+      .limit(3)
+      .select(CARD_FIELDS)
+      .lean(),
+    HnRead.countDocuments({ status: "ready" }),
+    HnRead.distinct("site", { status: "ready" }),
+  ]);
+  return {
+    featured: classics.length ? classics[day % classics.length] : null,
+    week,
+    stats: { total, sites: sites.length, classics: classics.length },
+  };
+}
+
 router.get("/", async (req, res) => {
   try {
     const view = VIEWS[req.query.view] ? req.query.view : "best";
@@ -50,15 +104,20 @@ router.get("/", async (req, res) => {
     if (view === "week") filter.firstPostedAt = { $gte: new Date(Date.now() - WEEK_MS) };
     if (view === "evergreen") filter.yearsShared = { $gte: 3 };
 
-    const [reads, total, counts] = await Promise.all([
+    // The front of the page (no filter, first page) also gets a pick of the
+    // day, the busiest posts of the week and a few numbers.
+    const front = view === "best" && !topic && page === 1;
+
+    const [reads, total, counts, extras] = await Promise.all([
       HnRead.find(filter)
         .sort(VIEWS[view].sort)
         .skip((page - 1) * PAGE_SIZE)
         .limit(PAGE_SIZE)
-        .select("url title site hnId points comments yearsShared firstPostedAt topic summary whyRead verdict quotes")
+        .select(CARD_FIELDS)
         .lean(),
       HnRead.countDocuments(filter),
       HnRead.aggregate([{ $match: { status: "ready" } }, { $group: { _id: "$topic", n: { $sum: 1 } } }]),
+      front ? frontExtras() : null,
     ]);
     const byTopic = new Map(counts.map((c) => [c._id, c.n]));
     const topics = HnRead.TOPICS.filter((t) => byTopic.get(t)).map((t) => ({ name: t, slug: topicSlug(t), n: byTopic.get(t) }));
@@ -74,6 +133,8 @@ router.get("/", async (req, res) => {
       return "/reads" + (s ? "?" + s : "");
     };
 
+    const decorate = (r) => r && { ...r, badge: badgeFor(r.site), pulse: pulseOf(r.labels) };
+
     res.render("reads", {
       title: topic ? `${topic} reads from Hacker News - Lumina` : "Reads: the blog posts Hacker News recommends - Lumina",
       metaDescription:
@@ -81,7 +142,10 @@ router.get("/", async (req, res) => {
       canonicalPath: "/reads",
       // Only the plain list is worth indexing; filtered and paged copies are not.
       noIndex: req.originalUrl !== "/reads",
-      reads,
+      reads: reads.map(decorate),
+      featured: extras ? decorate(extras.featured) : null,
+      thisWeek: extras ? extras.week.map(decorate) : [],
+      stats: extras ? extras.stats : null,
       total,
       page,
       hasMore: page * PAGE_SIZE < total,
@@ -135,4 +199,4 @@ router.post("/:id/take", async (req, res, next) => {
 });
 
 module.exports = router;
-module.exports._test = { topicSlug, CATEGORY_FOR };
+module.exports._test = { topicSlug, CATEGORY_FOR, badgeFor, pulseOf };

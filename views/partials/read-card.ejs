@@ -1,0 +1,91 @@
+<%
+// One read, in three sizes: "feature" (the classic of the day), "mini" (the
+// week strip) and "list". Expects: r, size, link, user, csrfToken.
+const verdictText = { recommended: 'Recommended', 'argued over': 'Argued over', criticised: 'Criticised', mixed: 'Mixed views' }[r.verdict] || 'Mixed views';
+const verdictClass = 'read-verdict--' + String(r.verdict || 'mixed').replace(/\s+/g, '-');
+const topicSlug = String(r.topic || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const year = r.firstPostedAt ? new Date(r.firstPostedAt).getUTCFullYear() : null;
+const hnUrl = 'https://news.ycombinator.com/item?id=' + encodeURIComponent(r.hnId);
+const quotes = (r.quotes || []).slice(0, size === 'feature' ? 2 : 1);
+const fmt = (n) => (n || 0).toLocaleString('en-US');
+%>
+<% if (size === 'mini') { %>
+    <li class="read-mini">
+        <p class="read-mini__site">
+            <span class="read-badge read-badge--sm read-badge--<%= r.badge.tone %>" aria-hidden="true"><%= r.badge.letter %></span>
+            <span><%= r.site %></span>
+        </p>
+        <h3 class="read-mini__title"><a href="<%= r.url %>" target="_blank" rel="noopener nofollow"><%= r.title %></a></h3>
+        <% if (r.whyRead) { %><p class="read-mini__why"><%= r.whyRead %></p><% } %>
+        <p class="read-mini__foot">
+            <span class="read-verdict <%= verdictClass %>"><%= verdictText %></span>
+            <a href="<%= hnUrl %>" target="_blank" rel="noopener nofollow"><i class="fas fa-comments" aria-hidden="true"></i> <%= fmt(r.comments) %> comments</a>
+        </p>
+    </li>
+<% } else { %>
+    <<%= size === 'feature' ? 'article' : 'li' %> class="read-card <%= size === 'feature' ? 'read-card--feature' : '' %>">
+        <% if (size === 'feature') { %>
+            <p class="read-feature__label">
+                <i class="fas fa-star" aria-hidden="true"></i> Classic of the day
+                <% if (r.yearsShared >= 2) { %><span class="read-feature__years">Shared on Hacker News in <%= r.yearsShared %> different years</span><% } %>
+            </p>
+        <% } %>
+        <div class="read-card__head">
+            <span class="read-badge read-badge--<%= r.badge.tone %>" aria-hidden="true"><%= r.badge.letter %></span>
+            <p class="read-card__meta">
+                <span class="read-card__site"><%= r.site %></span>
+                <span class="read-card__sub">
+                    <a href="<%= link({ topic: topicSlug, view: 'best', page: 1 }) %>"><%= r.topic %></a>
+                    <% if (year) { %><span class="read-card__year"><span aria-hidden="true">·</span> on HN in <%= year %></span><% } %>
+                </span>
+            </p>
+            <span class="read-verdict <%= verdictClass %>"><%= verdictText %></span>
+        </div>
+
+        <h2 class="read-card__title">
+            <a href="<%= r.url %>" target="_blank" rel="noopener nofollow"><%= r.title %></a>
+        </h2>
+
+        <% if (r.whyRead) { %><p class="read-card__why"><%= r.whyRead %></p><% } %>
+
+        <% quotes.forEach(function (q) { %>
+            <blockquote class="read-quote">
+                <p><%= q.text %></p>
+                <footer><a href="https://news.ycombinator.com/item?id=<%= encodeURIComponent(q.commentId) %>" target="_blank" rel="noopener nofollow"><%= q.author %></a> on Hacker News</footer>
+            </blockquote>
+        <% }) %>
+
+        <% if (r.summary) { %><p class="read-card__summary"><%= r.summary %></p><% } %>
+
+        <div class="read-card__numbers">
+            <% if (r.pulse) { %>
+                <div class="read-pulse" role="img" aria-label="Hacker News comments: <%= r.pulse.positive %>% positive, <%= r.pulse.neutral %>% neutral, <%= r.pulse.critical %>% critical">
+                    <span class="read-pulse__bar" aria-hidden="true">
+                        <% if (r.pulse.positive) { %><span class="read-pulse__pos" style="width: <%= r.pulse.positive %>%"></span><% } %>
+                        <% if (r.pulse.neutral) { %><span class="read-pulse__neu" style="width: <%= r.pulse.neutral %>%"></span><% } %>
+                        <% if (r.pulse.critical) { %><span class="read-pulse__neg" style="width: <%= r.pulse.critical %>%"></span><% } %>
+                    </span>
+                    <span class="read-pulse__text"><%= r.pulse.positive %>% of comments positive</span>
+                </div>
+            <% } %>
+            <p class="read-card__stats">
+                <span><i class="fas fa-arrow-up" aria-hidden="true"></i> <%= fmt(r.points) %> points</span>
+                <span><i class="fas fa-comments" aria-hidden="true"></i> <%= fmt(r.comments) %> comments</span>
+                <% if (size !== 'feature' && r.yearsShared >= 2) { %><span class="read-card__evergreen"><i class="fas fa-rotate" aria-hidden="true"></i> Shared in <%= r.yearsShared %> different years</span><% } %>
+            </p>
+        </div>
+
+        <div class="read-card__actions">
+            <a class="btn btn-dark btn-sm" href="<%= r.url %>" target="_blank" rel="noopener nofollow">Read the original <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+            <a class="read-link" href="<%= hnUrl %>" target="_blank" rel="noopener nofollow">HN discussion</a>
+            <% if (user) { %>
+                <form method="POST" action="/reads/<%= r._id %>/take" class="read-take">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <button type="submit" class="read-link read-link--button"><i class="fas fa-pen-nib" aria-hidden="true"></i> Write your take</button>
+                </form>
+            <% } else { %>
+                <a class="read-link" href="/user/signin"><i class="fas fa-pen-nib" aria-hidden="true"></i> Write your take</a>
+            <% } %>
+        </div>
+    </<%= size === 'feature' ? 'article' : 'li' %>>
+<% } %>

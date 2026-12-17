@@ -314,7 +314,8 @@ test("/reads filters by list and topic, and filtered copies are not indexed", as
   await makeRead({ title: "New Hit", firstPostedAt: new Date(), topic: "AI", comments: 900 });
 
   const best = await request(ctx.app).get("/reads");
-  assert.ok(best.text.indexOf("New Hit") < best.text.indexOf("Old Classic"), "most discussed first");
+  const list = best.text.slice(best.text.indexOf('class="reads-list"'));
+  assert.ok(list.indexOf("New Hit") < list.indexOf("Old Classic"), "most discussed first");
 
   const ever = await request(ctx.app).get("/reads?view=evergreen");
   assert.match(ever.text, /Old Classic/);
@@ -333,6 +334,50 @@ test("/reads filters by list and topic, and filtered copies are not indexed", as
   const junk = await request(ctx.app).get("/reads?topic=%3Cscript%3E&view=%22x&page=-4");
   assert.equal(junk.status, 200);
   assert.match(junk.text, /Old Classic/);
+});
+
+test("the front of /reads has a classic of the day, this week's busiest and the numbers", async () => {
+  const classic = await makeRead({ title: "Evergreen Essay", site: "blog.example.org", yearsShared: 9,
+    labels: { recommend: 6, praise: 3, neutral: 2, criticism: 1, joke: 0 } });
+  await makeRead({ title: "Fresh One", firstPostedAt: new Date(), comments: 50 });
+  await makeRead({ title: "Fresh Two", firstPostedAt: new Date(), comments: 500 });
+  await makeRead({ title: "Hidden Fresh", firstPostedAt: new Date(), status: "skipped" });
+
+  const res = await request(ctx.app).get("/reads");
+  const feature = res.text.slice(res.text.indexOf('class="reads-feature"'), res.text.indexOf('class="reads-week"'));
+  assert.match(feature, /Classic of the day/);
+  assert.match(feature, /Evergreen Essay/);
+  assert.match(feature, /Shared on Hacker News in 9 different years/);
+  assert.match(feature, /aria-label="Hacker News comments: 75% positive, 17% neutral, 8% critical"/);
+  assert.match(feature, /class="read-badge read-badge--\d"[^>]*>E</, "letter badge from the site, skipping blog.");
+
+  const week = res.text.slice(res.text.indexOf('class="reads-week"'), res.text.indexOf('class="reads-browse"'));
+  assert.ok(week.indexOf("Fresh Two") !== -1 && week.indexOf("Fresh Two") < week.indexOf("Fresh One"), "busiest first");
+  assert.doesNotMatch(week, /Hidden Fresh|Evergreen Essay/);
+
+  assert.match(res.text, /<strong>3<\/strong> posts worth reading/);
+  assert.match(res.text, /<strong>1<\/strong> classics shared for years/);
+
+  // Filtered or paged lists are just the list.
+  for (const url of ["/reads?view=evergreen", "/reads?topic=programming", "/reads?page=2"]) {
+    const r = await request(ctx.app).get(url);
+    assert.doesNotMatch(r.text, /Classic of the day|Discussed this week|posts worth reading/, url);
+  }
+  assert.ok(classic);
+});
+
+test("the pulse and badge helpers", () => {
+  const { pulseOf, badgeFor } = require("../routes/reads")._test;
+  assert.equal(pulseOf({}), null);
+  assert.equal(pulseOf(undefined), null);
+  assert.deepEqual(pulseOf({ recommend: 1, praise: 1, neutral: 1, criticism: 0, joke: 1 }), { positive: 50, critical: 0, neutral: 50 });
+  const p = pulseOf({ recommend: 1, neutral: 1, criticism: 1 });
+  assert.equal(p.positive + p.neutral + p.critical, 100);
+  assert.equal(badgeFor("www.example.com").letter, "E");
+  assert.equal(badgeFor("blog.cloudflare.com").letter, "C");
+  assert.equal(badgeFor("").letter, "?");
+  assert.deepEqual(badgeFor("a.example"), badgeFor("a.example"), "same site, same colour");
+  assert.ok(badgeFor("a.example").tone >= 0 && badgeFor("a.example").tone < 8);
 });
 
 test("titles and summaries from HN are escaped", async () => {
