@@ -225,6 +225,10 @@ app.use("/embed", express.static(path.resolve("./public/embed"), {
 app.use("/api", require("./routes/publicApi"));
 // 🤖 MCP server for AI agents (routes/mcp.js). Bearer-token auth only, so it
 // sits here too: no session, cookie or CSRF layer applies to it.
+// The connector address is often pasted with the full stop from the sentence
+// around it ("https://llumina.online/mcp."). That went on to the CSRF check and
+// failed. 308 keeps the method and body, so the app's POST lands on /mcp.
+app.all(/^\/mcp\.+\/?$/, (req, res) => res.redirect(308, "/mcp"));
 app.use("/mcp", require("./routes/mcp"));
 // 🔑 OAuth for /mcp (services/oauthServer.js): /.well-known metadata,
 // /register, /authorize, /token and /revoke, so apps that only take a URL
@@ -250,6 +254,23 @@ app.get(["/sw.js", "/manifest.webmanifest"], (req, res, next) => {
 //
 // It is also above the session, CSRF, flash and passport layers for the same
 // reason: a file on disk needs none of them.
+// The icon set (scripts/build-icons.js): content-hashed file names, so they
+// never change under the same URL and browsers need not ask again.
+app.use("/icons", express.static(path.resolve("./public/icons"), {
+  maxAge: "1y",
+  immutable: true,
+  etag: false,
+  index: false,
+}));
+app.locals.iconsCss = (() => {
+  try {
+    return require("./public/icons/manifest.json").css;
+  } catch (e) {
+    logger.warn("⚠️ public/icons/manifest.json is missing; run npm run build:icons");
+    return null;
+  }
+})();
+
 app.use(express.static(path.resolve("./public"), {
   maxAge: '1y',
   etag: false
@@ -272,6 +293,7 @@ const VENDOR = (() => {
   const v = (pkg) => JSON.parse(require("fs").readFileSync(path.join(dirOf(pkg), "package.json"), "utf8")).version;
   const mounts = {
     bootstrap: ["bootstrap", "dist"],
+    // Full Font Awesome, only as a fallback if the cut-down set is missing.
     fontawesome: ["@fortawesome/fontawesome-free", ""],
     lenis: ["@studio-freight/lenis", "dist"],
     quill: ["quill", "dist"],

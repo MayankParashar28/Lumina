@@ -59,7 +59,8 @@
     // Only disable on actual mobile viewports, not just touch devices (laptops can have touch)
     const isMobile = window.innerWidth < 768;
 
-    if (!isMobile) {
+    // Lean pages (sign-in, sign-up) do not load Lenis at all.
+    if (!isMobile && typeof Lenis !== "undefined") {
         const lenis = new Lenis({
             duration: 1.2,
             // Linear-ish easing for consistent feel, avoiding "catch-up" stutter
