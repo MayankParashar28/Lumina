@@ -125,6 +125,11 @@ router.get("/sitemap.xml", async (req, res) => {
         <priority>1.0</priority>
     </url>
     <url>
+        <loc>${baseUrl}/reads</loc>
+        <changefreq>daily</changefreq>
+        <priority>0.7</priority>
+    </url>
+    <url>
         <loc>${baseUrl}/about</loc>
         <changefreq>monthly</changefreq>
         <priority>0.5</priority>

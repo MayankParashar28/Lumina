@@ -65,6 +65,7 @@
 - **"For you" feed** — learns from what you actually read to the end, highlight, like and save (a 5-second bounce barely counts), and tells you why each post is there.
 - **Following feed** — a tab with only the writers you follow, newest first.
 - **Topics** (`/topics`) — posts grouped automatically by what they're about, even when they aren't tagged.
+- **Reads** (`/reads`) — blog posts Hacker News readers discuss and recommend, some shared again across a decade. Each card has a short summary, why people recommend it and quotes from the HN thread; it links to the original and offers "Write your take", which opens a draft linking back to it.
 - **Rising this week** — topics and tags getting more attention than usual, on the home page.
 - **Highlights & private notes** — select any passage to highlight it or attach a note; all of them on one page.
 - **Table of contents** — for long posts, with the current section marked and "N min left".
@@ -313,6 +314,7 @@ sequenceDiagram
 | `SOCKET_URL` | Separate real-time host, if Socket.IO runs elsewhere |
 | `GIPHY_API_KEY` | GIF covers in the editor |
 | `POLLINATIONS_TOKEN` | Optional: higher limits for generated covers |
+| `HN_READS=off`, `HN_READS_PER_HOUR` | Turn off Reads, or change how many Hacker News posts Gemini reads each hour (default 6; it uses the light key) |
 | `CRON_SECRET`, `METRICS_TOKEN` | Protect `/cron/publish-scheduled` and `/metrics` |
 | `NEWSLETTER_COOLDOWN_DAYS`, `MAX_NEWSLETTER_RECIPIENTS`, `MAX_FOLLOWER_EMAILS`, `FOLLOW_BURST_LIMIT` | Limits for follower emails and following |
 
@@ -331,7 +333,7 @@ sequenceDiagram
 | `node scripts/backfill-slugs.js` | Give older posts readable URLs |
 | `node scripts/sanitize-existing-posts.js` | Re-sanitise stored post bodies |
 
-**Background work** (embeddings, notification fan-out, follower emails, newsletters, weekly digests, scheduled publishing) runs through BullMQ when Redis is available, and inline otherwise. Topics are rebuilt daily by the web process.
+**Background work** (embeddings, notification fan-out, follower emails, newsletters, weekly digests, scheduled publishing) runs through BullMQ when Redis is available, and inline otherwise. Topics are rebuilt daily by the web process. Reads are refreshed hourly by the web process: it checks Hacker News for newly discussed blog posts every three hours and has Gemini write a few cards each hour (`services/hnReads.js`); the evergreen list starts from `data/hn-reads-seed.json`.
 
 **After changing the embedding model**, run `generate-embeddings.js --stale`: vectors from different models can't be compared. Admin > Moderation shows how many posts still need it.
 
