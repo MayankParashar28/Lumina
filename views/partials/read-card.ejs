@@ -1,6 +1,7 @@
 <%
-// One read, in three sizes: "feature" (the classic of the day), "mini" (the
-// week strip) and "list". Expects: r, size, link, user, csrfToken.
+// One read, as a bento tile in three sizes: "feature" (the classic of the
+// day), "mini" (this week) and "list", which can be `wide`.
+// Expects: r, size, link, user, csrfToken, and optionally wide.
 const verdictText = { recommended: 'Recommended', 'argued over': 'Argued over', criticised: 'Criticised', mixed: 'Mixed views' }[r.verdict] || 'Mixed views';
 const verdictClass = 'read-verdict--' + String(r.verdict || 'mixed').replace(/\s+/g, '-');
 const topicSlug = String(r.topic || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -8,9 +9,12 @@ const year = r.firstPostedAt ? new Date(r.firstPostedAt).getUTCFullYear() : null
 const hnUrl = 'https://news.ycombinator.com/item?id=' + encodeURIComponent(r.hnId);
 const quotes = (r.quotes || []).slice(0, size === 'feature' ? 2 : 1);
 const fmt = (n) => (n || 0).toLocaleString('en-US');
+const wide = !!locals.wide;
+const showSummary = size === 'feature' || wide;
 %>
 <% if (size === 'mini') { %>
-    <li class="read-mini">
+    <article class="bento-tile read-mini">
+        <p class="read-mini__label"><span class="reads-live" aria-hidden="true"></span> Discussed this week</p>
         <p class="read-mini__site">
             <span class="read-badge read-badge--sm read-badge--<%= r.badge.tone %>" aria-hidden="true"><%= r.badge.letter %></span>
             <span><%= r.site %></span>
@@ -21,9 +25,9 @@ const fmt = (n) => (n || 0).toLocaleString('en-US');
             <span class="read-verdict <%= verdictClass %>"><%= verdictText %></span>
             <a href="<%= hnUrl %>" target="_blank" rel="noopener nofollow"><i class="fas fa-comments" aria-hidden="true"></i> <%= fmt(r.comments) %> comments</a>
         </p>
-    </li>
+    </article>
 <% } else { %>
-    <<%= size === 'feature' ? 'article' : 'li' %> class="read-card <%= size === 'feature' ? 'read-card--feature' : '' %>">
+    <<%= size === 'feature' ? 'article' : 'li' %> class="bento-tile read-card <%= size === 'feature' ? 'read-card--feature reads-feature' : '' %> <%= wide ? 'read-card--wide' : '' %>">
         <% if (size === 'feature') { %>
             <p class="read-feature__label">
                 <i class="fas fa-star" aria-hidden="true"></i> Classic of the day
@@ -55,7 +59,7 @@ const fmt = (n) => (n || 0).toLocaleString('en-US');
             </blockquote>
         <% }) %>
 
-        <% if (r.summary) { %><p class="read-card__summary"><%= r.summary %></p><% } %>
+        <% if (showSummary && r.summary) { %><p class="read-card__summary"><%= r.summary %></p><% } %>
 
         <div class="read-card__numbers">
             <% if (r.pulse) { %>
