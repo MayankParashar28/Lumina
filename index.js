@@ -976,15 +976,36 @@ try {
   // Ignore if path not available
 }
 
+// Who is on the other end of a socket: the same sign-in cookie as the pages.
+//
+// "register" used to trust the user id the browser sent, and joined that
+// user's notification room. Profile URLs show every user's id, so anyone
+// could listen to anyone's notifications. Now the id comes from the verified
+// token only; a visitor who is not signed in can still read posts live
+// (reader counts, reactions) but joins no user room.
+const { validateToken } = require("./services/authentication");
+const cookieLib = require("cookie");
+io.use((socket, next) => {
+  try {
+    const cookies = cookieLib.parse(socket.request.headers.cookie || "");
+    if (cookies.token) {
+      const payload = validateToken(cookies.token);
+      if (payload && payload._id) socket.data.userId = String(payload._id);
+    }
+  } catch (_) {
+    // Expired or forged token: carry on as a visitor.
+  }
+  next();
+});
+
+const BLOG_ROOM_ID = /^[a-f\d]{24}$/i;
+const REACTION_GAP_MS = 300;
+
 // WebSocket connections
 io.on("connection", (socket) => {
-  // console.log("🟢 User connected:", socket.id);
-
-  socket.on("register", (userId) => {
-    if (userId) {
-      socket.join(`user:${userId}`);
-      // console.log(`✅ User ${userId} joined room: user:${userId}`);
-    }
+  // The argument is ignored: a socket can only ever join its own room.
+  socket.on("register", () => {
+    if (socket.data.userId) socket.join(`user:${socket.data.userId}`);
   });
 
   // 👀 Live co-reading: track readers per blog + broadcast the count
@@ -994,7 +1015,14 @@ io.on("connection", (socket) => {
   };
 
   socket.on("join_blog", (blogId) => {
-    if (!blogId) return;
+    // Post ids only, and one post at a time: any string used to open a new
+    // room, and a socket could sit in thousands of them.
+    if (typeof blogId !== "string" || !BLOG_ROOM_ID.test(blogId)) return;
+    if (socket.data.blogId && socket.data.blogId !== blogId) {
+      const previous = socket.data.blogId;
+      socket.leave(`blog:${previous}`);
+      broadcastReaderCount(previous);
+    }
     socket.join(`blog:${blogId}`);
     socket.data.blogId = blogId;
     broadcastReaderCount(blogId);
@@ -1003,9 +1031,13 @@ io.on("connection", (socket) => {
   // 🎈 Floating live reactions (broadcast to everyone else reading the post)
   const FLOAT_EMOJIS = ["❤️", "🔥", "👏", "😮", "💡", "👍"];
   socket.on("float_reaction", ({ blogId, emoji } = {}) => {
-    if (blogId && FLOAT_EMOJIS.includes(emoji)) {
-      socket.to(`blog:${blogId}`).emit("float_reaction", { emoji });
-    }
+    // Only to the post this socket is reading, and not faster than a person
+    // can tap: this was a free way to flood every reader of any post.
+    if (!blogId || blogId !== socket.data.blogId || !FLOAT_EMOJIS.includes(emoji)) return;
+    const now = Date.now();
+    if (now - (socket.data.lastReaction || 0) < REACTION_GAP_MS) return;
+    socket.data.lastReaction = now;
+    socket.to(`blog:${blogId}`).emit("float_reaction", { emoji });
   });
 
   socket.on("disconnect", () => {

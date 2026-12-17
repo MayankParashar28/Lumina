@@ -594,20 +594,35 @@ router.post("/edit-profile", upload.single("profilePic"), async (req, res) => {
 
     // Store bio raw; EJS (<%= %>) escapes on output, so no manual entity-encoding here
     user.bio = bio || "";
-    user.website = website || "";
+    // Links are shown as <a href> on the public profile, so only real web
+    // addresses are kept: "javascript:" or "data:" links would run or show
+    // whatever the writer put in them. A bare "example.com" gets https://.
+    const webUrl = (v) => {
+      let u = String(v || "").trim().slice(0, 300);
+      if (!u) return "";
+      if (!/^[a-z][a-z\d+.-]*:/i.test(u)) u = `https://${u.replace(/^\/+/, "")}`;
+      try {
+        const parsed = new URL(u);
+        return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : null;
+      } catch (_) {
+        return null;
+      }
+    };
+    const cleanSocials = {};
+    for (const key of ["linkedin", "twitter", "github", "instagram"]) {
+      cleanSocials[key] = webUrl(socials && socials[key]);
+    }
+    const cleanWebsite = webUrl(website);
+    if (cleanWebsite === null || Object.values(cleanSocials).includes(null)) {
+      return res.status(400).json({ error: "Links must be web addresses starting with https://" });
+    }
+    user.website = cleanWebsite;
 
     // Socials - parse if it comes as string or object (depends on body parser extended true/false)
     // EJS form sends socials[linkedin], express.urlencoded({extended: true}) parses it as object.
 
     // Handling socials manually to be safe or assuming extended:true is set in app.js
-    if (socials) {
-      user.socials = {
-        linkedin: socials.linkedin || "",
-        twitter: socials.twitter || "",
-        github: socials.github || "",
-        instagram: socials.instagram || "",
-      };
-    }
+    user.socials = cleanSocials;
 
     // ✅ Update Profile Pic if uploaded
     if (req.file) {
@@ -808,8 +823,7 @@ function rememberFollowIntent(req, res) {
 
   // Only a path on this site. "//evil.com" is a protocol-relative URL that a
   // browser treats as absolute, so one leading slash is not enough of a check.
-  const next = String(req.query.next || "");
-  const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : "";
+  const safeNext = localPath(req.query.next) || "";
 
   res.cookie(FOLLOW_INTENT, JSON.stringify({ a: target, n: safeNext }), {
     httpOnly: true,
@@ -832,6 +846,18 @@ function takeReturnTo(req, res) {
 }
 
 // Returns where to send them next, or null to use the caller's own default.
+// A path on this site, or null. "//evil.com" and "/\\evil.com" both start with
+// one slash but browsers read them as another site (backslash counts as a
+// slash), so the second character may be neither. Control characters are out
+// too: browsers drop tabs and newlines, which turns "/\t/evil.com" into
+// "//evil.com".
+function localPath(value) {
+  const p = String(value || "");
+  if (!p.startsWith("/") || p[1] === "/" || p[1] === "\\") return null;
+  if (/[\u0000-\u001f\u007f]/.test(p)) return null;
+  return p;
+}
+
 // Never throws: a failed follow must not break a successful sign-in.
 async function applyFollowIntent(req, res, userId) {
   const raw = req.cookies ? req.cookies[FOLLOW_INTENT] : null;
@@ -842,7 +868,7 @@ async function applyFollowIntent(req, res, userId) {
     const { a, n } = JSON.parse(raw);
     if (!OBJECT_ID.test(String(a))) return null;
     await followAndNotify({ followerId: userId, targetId: a, io: req.app.get("io") });
-    return n && n.startsWith("/") && !n.startsWith("//") ? n : null;
+    return localPath(n);
   } catch (err) {
     logger.error("⚠️ Follow intent failed:", err.message);
     return null;
