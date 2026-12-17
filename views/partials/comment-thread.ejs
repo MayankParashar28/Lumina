@@ -15,9 +15,10 @@
         <% } %>
 
         <div class="comment-avatar-col">
-            <a href="/user/profile/<%= comment.createdBy ? comment.createdBy._id : '#' %>" class="profile-link">
+            <a href="/user/profile/<%= comment.createdBy ? comment.createdBy._id : '#' %>" class="profile-link"
+                aria-label="<%= comment.createdBy && comment.createdBy.fullName ? comment.createdBy.fullName + ' (profile)' : 'Profile' %>">
                 <img loading="lazy" src="<%= comment.createdBy ? comment.createdBy.profilePic : 'https://api.dicebear.com/7.x/initials/svg?seed=Unknown' %>"
-                    class="comment-avatar-small">
+                    alt="" width="40" height="40" class="comment-avatar-small">
             </a>
         </div>
 
