@@ -377,7 +377,9 @@ router.get("/:idOrSlug", async (req, res) => {
     // Those fall through and are handled at the ObjectId URL as before.
     if (byId) {
       const existing = await Blog.findById(param).select("slug status").lean();
-      if (existing && existing.slug && existing.status !== "private") {
+      // Published only: drafts and scheduled posts are hidden like private
+      // ones now, and their slug carries the title too.
+      if (existing && existing.slug && existing.status === "published") {
         return res.redirect(301, `/blog/${existing.slug}`);
       }
     }
@@ -430,8 +432,10 @@ router.get("/:idOrSlug", async (req, res) => {
     // usually a slug. Resolve it once.
     const blogId = blog._id.toString();
 
-    // 🔒 Private Blog Access Control
-    if (blog.status === "private") {
+    // 🔒 Only published posts are public. Drafts and scheduled posts used to
+    // open for anyone holding the link (only "private" was checked); now all
+    // three are for their author and admins, and look missing to everyone else.
+    if (blog.status !== "published") {
       let isAllowed = false;
       if (req.user) {
         if (req.user.role === "ADMIN") isAllowed = true;
@@ -854,7 +858,10 @@ router.post("/comment/:blogId", commentLimiter, async (req, res) => {
     }
 
     const blog = await Blog.findById(req.params.blogId);
-    if (!blog) {
+    // Comments only on posts others can see. A draft or private post is
+    // closed to everyone but its author (and admins).
+    const ownsPost = blog && (String(blog.createdBy) === String(req.user._id) || req.user.role === "ADMIN");
+    if (!blog || (blog.status !== "published" && !ownsPost)) {
       req.flash("error", "Blog not found.");
       return res.redirect("back");
     }

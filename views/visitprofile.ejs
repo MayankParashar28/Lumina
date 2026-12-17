@@ -45,32 +45,21 @@
 
                     <!-- Socials (Round Buttons) -->
                     <div class="social-links-minimal">
-                        <% if (user.website) { %>
-                            <a href="<%= user.website %>" target="_blank" rel="noopener noreferrer" class="social-btn" title="Website">
-                                <i class="fas fa-globe"></i>
+                        <%# Only web addresses become links: older profiles may hold
+                            anything, and these are written by the profile owner. %>
+                        <% const safeLink = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u.trim()) ? u.trim() : null); %>
+                        <% const socialLinks = user.socials || {}; %>
+                        <% [
+                             [user.website, 'Website', 'fas fa-globe'],
+                             [socialLinks.linkedin, 'LinkedIn', 'fab fa-linkedin-in'],
+                             [socialLinks.twitter, 'Twitter', 'fab fa-twitter'],
+                             [socialLinks.github, 'GitHub', 'fab fa-github'],
+                             [socialLinks.instagram, 'Instagram', 'fab fa-instagram'],
+                           ].forEach(function (l) { const href = safeLink(l[0]); if (!href) return; %>
+                            <a href="<%= href %>" target="_blank" rel="noopener noreferrer" class="social-btn" title="<%= l[1] %>" aria-label="<%= l[1] %>">
+                                <i class="<%= l[2] %>"></i>
                             </a>
-                            <% } %>
-
-                                <% if (user.socials) { %>
-                                    <% if (user.socials.linkedin) { %>
-                                        <a href="<%= user.socials.linkedin %>" target="_blank" rel="noopener noreferrer" class="social-btn"
-                                            title="LinkedIn"><i class="fab fa-linkedin-in"></i></a>
-                                        <% } %>
-                                            <% if (user.socials.twitter) { %>
-                                                <a href="<%= user.socials.twitter %>" target="_blank" rel="noopener noreferrer" class="social-btn"
-                                                    title="Twitter"><i class="fab fa-twitter"></i></a>
-                                                <% } %>
-                                                    <% if (user.socials.github) { %>
-                                                        <a href="<%= user.socials.github %>" target="_blank" rel="noopener noreferrer"
-                                                            class="social-btn" title="GitHub"><i
-                                                                class="fab fa-github"></i></a>
-                                                        <% } %>
-                                                            <% if (user.socials.instagram) { %>
-                                                                <a href="<%= user.socials.instagram %>" target="_blank" rel="noopener noreferrer"
-                                                                    class="social-btn" title="Instagram"><i
-                                                                        class="fab fa-instagram"></i></a>
-                                                                <% } %>
-                                                                    <% } %>
+                        <% }); %>
                     </div>
 
                     <!-- Public Actions (Follow) -->

@@ -404,10 +404,18 @@
               const toast = document.createElement("div");
               toast.className = "alert alert-info alert-dismissible fade show toast-animate";
               toast.role = "alert";
-              toast.innerHTML = `
-                 <i class="fas fa-bell me-2"></i> ${data.message}
-                 <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-               `;
+              // Built with textContent: the message holds names people chose
+              // themselves, and innerHTML would have rendered any markup in them.
+              const bell = document.createElement("i");
+              bell.className = "fas fa-bell me-2";
+              const text = document.createElement("span");
+              text.textContent = String((data && data.message) || "");
+              const close = document.createElement("button");
+              close.type = "button";
+              close.className = "btn-close";
+              close.setAttribute("data-bs-dismiss", "alert");
+              close.setAttribute("aria-label", "Close");
+              toast.append(bell, text, close);
               container.appendChild(toast);
 
               // Auto dismiss
