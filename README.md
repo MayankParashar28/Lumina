@@ -97,9 +97,17 @@
 
 Lumina runs an MCP server at `https://llumina.online/mcp` (Streamable HTTP). There are two ways to connect.
 
-**Sign in from the agent (Claude on the web or desktop).** In Claude, open Settings > Connectors > Add custom connector and paste `https://llumina.online/mcp`. Claude sends you to Lumina, you sign in if needed and choose what it may do on an "Allow access" page, and you are sent back connected. No token to copy.
+**Sign in with OAuth.** Add Lumina using the client’s instructions below. When Lumina opens, sign in and choose what the client may do.
 
-**Paste a token (Claude Code, Cursor and other clients).** Make a token on **Settings > Agents** (`/user/agents`), choose what it may do, and add it to the agent:
+| Client | Setup |
+|---|---|
+| ChatGPT | Where custom MCP apps are available, create an app with the Lumina URL and choose OAuth with dynamic client registration. |
+| Claude web or desktop | Open **Settings → Connectors → Add custom connector** and paste the Lumina URL. |
+| Cursor | Add `"lumina": { "url": "https://llumina.online/mcp" }` under `mcpServers` in `.cursor/mcp.json`, then connect from MCP settings. |
+| VS Code / Copilot | Run **MCP: Add Server**, select **HTTP**, and enter the Lumina URL. Start the server and sign in when prompted. |
+| Codex | Run `codex mcp add lumina --url https://llumina.online/mcp` and complete sign-in when prompted. Use `codex mcp login lumina` to reconnect. |
+
+**Use a bearer token.** For clients that let you configure an Authorization header, make a token on **Settings → Agents** (`/user/agents`) and send it as `Authorization: Bearer <token>`. The Agents page also shows client setup instructions. For Claude Code:
 
 ```bash
 claude mcp add --transport http lumina https://llumina.online/mcp --header "Authorization: Bearer lum_..."

@@ -22,12 +22,12 @@ function expired(res) {
 // Chrome applies the page's form-action rule to the redirect after a form is
 // sent, so the app's return address has to be allowed on this page only.
 function allowFormTarget(res, redirectUri) {
-  const origin = new URL(redirectUri).origin;
+  const target = oauth.redirectFormTarget(redirectUri);
   const csp = res.get("Content-Security-Policy");
   if (!csp) return;
   const next = /form-action\s[^;]*/.test(csp)
-    ? csp.replace(/form-action\s[^;]*/, (rule) => `${rule} ${origin}`)
-    : `${csp}; form-action 'self' ${origin}`;
+    ? csp.replace(/form-action\s[^;]*/, (rule) => `${rule} ${target}`)
+    : `${csp}; form-action 'self' ${target}`;
   res.set("Content-Security-Policy", next);
 }
 

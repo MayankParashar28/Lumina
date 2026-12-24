@@ -1,6 +1,5 @@
-// Lumina as an OAuth 2.1 authorization server for its MCP endpoint, so an app
-// that only takes a URL (Claude on the web: "Add custom connector") can connect
-// by sending the writer to Lumina to approve it, with no token to copy.
+// Lumina's OAuth 2.1 authorization server lets MCP clients send the writer
+// to Lumina for consent without asking them to copy a token.
 //
 // The protocol work (metadata documents, client registration, PKCE checks,
 // token request parsing, error formats) is the MCP SDK's mcpAuthRouter. This
@@ -24,6 +23,7 @@ const {
   InvalidClientMetadataError,
   InvalidGrantError,
   InvalidScopeError,
+  InvalidTargetError,
   InvalidTokenError,
 } = require("@modelcontextprotocol/sdk/server/auth/errors.js");
 
@@ -45,6 +45,14 @@ const random = () => crypto.randomBytes(32).toString("base64url");
 const siteUrl = () =>
   (process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL || "https://llumina.online").replace(/\/+$/, "");
 
+const mcpResourceUrl = () => `${siteUrl()}/mcp`;
+
+function checkResource(resource) {
+  if (resource && resource.href !== mcpResourceUrl() && resource.href !== `${mcpResourceUrl()}/`) {
+    throw new InvalidTargetError("This authorization server issues tokens for Lumina's MCP endpoint.");
+  }
+}
+
 const browserCookie = (requestId) => `lumina_oauth_${requestId.slice(0, 12)}`;
 const cookieOptions = () => ({
   httpOnly: true,
@@ -57,11 +65,11 @@ const cookieOptions = () => ({
 // ── redirect URIs ───────────────────────────────────────────────────────────
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const CURSOR_CALLBACK = "cursor://anysphere.cursor-mcp/oauth/callback";
 
-// https anywhere, or http back to the writer's own machine (desktop and
-// command-line agents listen on a local port). Nothing else: no custom
-// schemes, no fragments, no credentials in the URL.
+// Accept HTTPS, loopback HTTP, and Cursor's exact native callback.
 function redirectUriProblem(raw) {
+  if (raw === CURSOR_CALLBACK) return null;
   let u;
   try {
     u = new URL(raw);
@@ -72,7 +80,11 @@ function redirectUriProblem(raw) {
   if (u.username || u.password) return "must not contain credentials";
   if (u.protocol === "https:") return null;
   if (u.protocol === "http:" && LOOPBACK.has(u.hostname)) return null;
-  return "must use https (or http to localhost)";
+  return "must use https, http to localhost, or Cursor's registered callback";
+}
+
+function redirectFormTarget(redirectUri) {
+  return redirectUri === CURSOR_CALLBACK ? "cursor:" : new URL(redirectUri).origin;
 }
 
 // ── clients ─────────────────────────────────────────────────────────────────
@@ -159,6 +171,7 @@ const provider = {
   // Called from GET/POST /authorize once the SDK has checked the client,
   // redirect_uri and PKCE parameters.
   async authorize(client, params, res) {
+    checkResource(params.resource);
     const requestId = random();
     const browser = random();
     await OAuthRequest.create({
@@ -186,7 +199,8 @@ const provider = {
     return doc.codeChallenge;
   },
 
-  async exchangeAuthorizationCode(client, code, _verifier, redirectUri) {
+  async exchangeAuthorizationCode(client, code, _verifier, redirectUri, resource) {
+    checkResource(resource);
     // Single use: the code is gone the moment it is read.
     const doc = await OAuthRequest.findOneAndDelete({ codeHash: hash(code), clientId: client.client_id });
     if (!doc || !doc.user || doc.expiresAt.getTime() <= Date.now()) {
@@ -198,7 +212,8 @@ const provider = {
     return issueGrant(client, doc.user, agentTokens.normaliseScopes(doc.grantedScopes));
   },
 
-  async exchangeRefreshToken(client, refreshToken, scopes) {
+  async exchangeRefreshToken(client, refreshToken, scopes, resource) {
+    checkResource(resource);
     const now = new Date();
     const current = await AgentToken.findOne({
       refreshHash: hash(refreshToken),
@@ -307,7 +322,7 @@ function buildRouter() {
   const sdkRouter = mcpAuthRouter({
     provider,
     issuerUrl: new URL(base),
-    resourceServerUrl: new URL(`${base}/mcp`),
+    resourceServerUrl: new URL(mcpResourceUrl()),
     serviceDocumentationUrl: new URL(`${base}/user/agents`),
     scopesSupported: AgentToken.SCOPES,
     resourceName: "Lumina",
@@ -322,8 +337,8 @@ function buildRouter() {
   router.get("/.well-known/oauth-protected-resource", (req, res) => {
     res.set("Access-Control-Allow-Origin", "*");
     res.json({
-      resource: `${base}/mcp`,
-      authorization_servers: [`${base}/`],
+      resource: mcpResourceUrl(),
+      authorization_servers: [new URL(base).href],
       scopes_supported: AgentToken.SCOPES,
       resource_name: "Lumina",
     });
@@ -340,6 +355,7 @@ module.exports = {
   approve,
   deny,
   resourceMetadataUrl,
+  redirectFormTarget,
   redirectUriProblem,
   siteUrl,
   _hash: hash,
