@@ -76,9 +76,15 @@ function buildServer({ user, token }) {
 
   // Runs a tool, records it for the writer, and turns AgentError into a
   // message the agent can act on.
-  const tool = (name, scope, description, shape, run, describe) => {
+  const tool = (name, scope, description, shape, run, describe, hints = {}) => {
     if (!token.can(scope)) return;
-    server.registerTool(name, { description, inputSchema: shape }, async (args) => {
+    const annotations = {
+      readOnlyHint: scope === "read",
+      destructiveHint: scope === "publish",
+      openWorldHint: false,
+      ...hints,
+    };
+    server.registerTool(name, { description, inputSchema: shape, annotations }, async (args) => {
       try {
         const out = await run(args || {});
         if (scope !== "read") {
@@ -133,18 +139,19 @@ function buildServer({ user, token }) {
     { title: z.string().min(1).max(200), content, format, category, tags,
       metaDescription: z.string().max(300).optional().describe("One-sentence summary for search results"),
       coverImageUrl: cover },
-    (a) => posts.createDraft(user, agent, a), titleOf);
+    (a) => posts.createDraft(user, agent, a), titleOf, { openWorldHint: true });
   tool("update_draft", "drafts", "Change a draft. Only the fields given change; mode \"append\" adds content at the end instead of replacing it.",
     { id, title: z.string().max(200).optional(), content: content.optional(), format,
       mode: z.enum(["replace", "append"]).optional(), category, tags,
       metaDescription: z.string().max(300).optional(), coverImageUrl: cover },
-    (a) => posts.updateDraft(user, agent, a), titleOf);
+    (a) => posts.updateDraft(user, agent, a), titleOf, { destructiveHint: true, openWorldHint: true });
   tool("add_image_from_url", "drafts", "Copy a picture from a link to Lumina. With draftId it is added at the end of that draft; otherwise the stored URL is returned.",
     { url: z.string().url(), draftId: z.string().optional(), alt: z.string().max(200).optional(), caption: z.string().max(300).optional() },
-    (a) => posts.addImageFromUrl(user, agent, a), (a, out) => (out && out.draft ? out.draft.title : "image"));
+    (a) => posts.addImageFromUrl(user, agent, a), (a, out) => (out && out.draft ? out.draft.title : "image"),
+    { openWorldHint: true });
   tool("generate_cover", "drafts", "Generate a cover picture from the draft's title and set it as the draft's cover. Can take up to a minute.",
     { draftId: z.string(), tone: z.enum(["Professional", "Casual", "Funny", "Inspirational", "Technical"]).optional() },
-    (a) => posts.generateCover(user, agent, a), titleOf);
+    (a) => posts.generateCover(user, agent, a), titleOf, { destructiveHint: true, openWorldHint: true });
 
   // publish
   tool("publish_draft", "publish", "Publish a draft now, or schedule it with publishAt. Needs a title, category, tag, cover and 50+ words.",
@@ -158,6 +165,21 @@ function buildServer({ user, token }) {
 }
 
 // ── transport ───────────────────────────────────────────────────────────────
+
+// Browser clients use an explicit bearer header. Never allow cookies here.
+router.use("/", (req, res, next) => {
+  res.set("Access-Control-Allow-Origin", "*");
+  res.set("Access-Control-Expose-Headers", "WWW-Authenticate");
+  res.set("Cross-Origin-Resource-Policy", "cross-origin");
+  next();
+});
+
+router.options("/", (req, res) => {
+  res.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.set("Access-Control-Allow-Headers", "Authorization, Content-Type, MCP-Protocol-Version");
+  res.set("Allow", "POST, OPTIONS");
+  res.sendStatus(204);
+});
 
 router.use(express.json({ limit: "2mb" }));
 
@@ -179,10 +201,14 @@ router.post("/", requireToken, tokenLimiter, async (req, res) => {
   }
 });
 
-// Stateless: no server-sent stream to resume and no session to end.
-router.all("/", (req, res) => {
-  res.set("Allow", "POST");
+// Some clients probe with GET before they initialize with POST. Give them
+// the same OAuth challenge, then decline the optional stream after sign-in.
+function methodNotAllowed(req, res) {
+  res.set("Allow", "POST, OPTIONS");
   res.status(405).json({ jsonrpc: "2.0", error: { code: -32000, message: "Use POST." }, id: null });
-});
+}
+
+router.get("/", requireToken, tokenLimiter, methodNotAllowed);
+router.all("/", methodNotAllowed);
 
 module.exports = router;

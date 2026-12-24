@@ -16,24 +16,25 @@
             <h1 class="settings-title">Connect an agent</h1>
 
             <p class="ag-intro">
-                Let an AI agent such as Claude or Cursor work with your Lumina account: read posts,
+                Let an AI agent work with your Lumina account: read posts,
                 write drafts, add pictures and, if you allow it, publish. It connects through
                 Lumina's MCP server.
             </p>
 
             <section class="ag-web" aria-labelledby="ag-web-title">
-                <h2 id="ag-web-title" class="ag-h2">Claude on the web or desktop</h2>
-                <ol class="ag-steps">
-                    <li>In Claude, open <strong>Settings</strong>, then <strong>Connectors</strong>, and choose <strong>Add custom connector</strong>.</li>
-                    <li>Name it Lumina and paste this address:
-                        <div class="ag-copyrow">
-                            <code class="ag-code" id="ag-url"><%= mcpUrl %></code>
-                            <button type="button" class="ag-btn" data-copy="#ag-url">Copy</button>
-                        </div>
-                    </li>
-                    <li>Choose <strong>Connect</strong>. Lumina asks you to allow it; it then shows up in the list below.</li>
-                </ol>
-                <p class="ag-muted ag-small">No token needed. For Claude Code, Cursor and other tools that take a token, make one below.</p>
+                <h2 id="ag-web-title" class="ag-h2">Connect with OAuth</h2>
+                <p>Use this Streamable HTTP address. When Lumina opens, sign in and choose what the app may do.</p>
+                <div class="ag-copyrow">
+                    <code class="ag-code" id="ag-url"><%= mcpUrl %></code>
+                    <button type="button" class="ag-btn" data-copy="#ag-url">Copy</button>
+                </div>
+                <ul class="ag-steps">
+                    <li><strong>ChatGPT</strong> — Create a custom MCP app with this address and choose OAuth, if your workspace supports custom apps.</li>
+                    <li><strong>Claude</strong> — Open <strong>Settings → Connectors → Add custom connector</strong>.</li>
+                    <li><strong>Cursor</strong> — Add this address to <code>mcpServers</code> in <code>.cursor/mcp.json</code>, then connect from MCP settings.</li>
+                    <li><strong>VS Code / Copilot</strong> — Run <strong>MCP: Add Server</strong> and choose <strong>HTTP</strong>.</li>
+                    <li><strong>Codex</strong> — Open <strong>Settings → MCP servers</strong> and choose <strong>Streamable HTTP</strong>.</li>
+                </ul>
             </section>
 
             <% if (newToken) { %>
@@ -51,12 +52,11 @@
                         <code class="ag-code" id="ag-cmd">claude mcp add --transport http lumina <%= mcpUrl %> --header "Authorization: Bearer <%= newToken.token %>"</code>
                         <button type="button" class="ag-btn" data-copy="#ag-cmd">Copy</button>
                     </div>
-                    <p class="ag-label">Any MCP client (JSON config)</p>
+                    <p class="ag-label">Cursor (JSON config)</p>
                     <div class="ag-copyrow">
 <pre class="ag-code ag-pre" id="ag-json">{
   "mcpServers": {
     "lumina": {
-      "type": "http",
       "url": "<%= mcpUrl %>",
       "headers": { "Authorization": "Bearer <%= newToken.token %>" }
     }
@@ -72,11 +72,12 @@
             <% } %>
 
             <section aria-labelledby="ag-make">
-                <h2 id="ag-make" class="ag-h2">Make a token (Claude Code, Cursor and others)</h2>
+                <h2 id="ag-make" class="ag-h2">Make a bearer token</h2>
+                <p class="ag-muted ag-small">Use a token if your MCP client lets you set an Authorization header.</p>
                 <form method="post" action="/user/agents" class="ag-form">
                     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                     <label class="ag-label" for="ag-name">Name</label>
-                    <input class="form-control" id="ag-name" name="name" maxlength="60" required placeholder="Claude on my laptop">
+                    <input class="form-control" id="ag-name" name="name" maxlength="60" required placeholder="Cursor on my laptop">
 
                     <fieldset class="ag-scopes">
                         <legend class="ag-label">What it may do</legend>

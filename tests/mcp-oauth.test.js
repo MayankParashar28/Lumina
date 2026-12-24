@@ -88,17 +88,17 @@ const field = (html, name) => (html.match(new RegExp(`name="${name}"[^>]*value="
 
 // ── an agent: the SDK's OAuth client, as Claude would run it ────────────────
 
-function agent(name = "Test Agent") {
+function agent(name = "Test Agent", callback = CALLBACK, authentication = "none") {
   const state = { client: undefined, tokens: undefined, verifier: undefined, authUrl: null };
   const provider = {
-    get redirectUrl() { return CALLBACK; },
+    get redirectUrl() { return callback; },
     get clientMetadata() {
       return {
         client_name: name,
-        redirect_uris: [CALLBACK],
+        redirect_uris: [callback],
         grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
-        token_endpoint_auth_method: "none",
+        token_endpoint_auth_method: authentication,
       };
     },
     state: () => "st-" + Math.random().toString(36).slice(2),
@@ -161,6 +161,58 @@ test("discovery: /mcp points to the resource document, which names this server",
   assert.equal(as.issuer, prm.authorization_servers[0]);
   assert.deepEqual(as.code_challenge_methods_supported, ["S256"]);
   assert.ok(as.registration_endpoint);
+});
+
+test("a GET probe can discover OAuth from a browser connector", async () => {
+  const origin = "https://connector.example";
+  const preflight = await fetch(`${base}/mcp`, {
+    method: "OPTIONS",
+    headers: {
+      Origin: origin,
+      "Access-Control-Request-Method": "POST",
+      "Access-Control-Request-Headers": "authorization,content-type,mcp-protocol-version",
+    },
+  });
+  assert.equal(preflight.status, 204);
+  assert.match(preflight.headers.get("access-control-allow-headers"), /Authorization/i);
+  assert.equal(preflight.headers.get("access-control-allow-credentials"), null);
+
+  const probe = await fetch(`${base}/mcp`, { headers: { Origin: origin, Accept: "text/event-stream" } });
+  assert.equal(probe.status, 401);
+  assert.equal(probe.headers.get("access-control-allow-origin"), "*");
+  assert.match(probe.headers.get("access-control-expose-headers"), /WWW-Authenticate/i);
+  assert.match(probe.headers.get("www-authenticate"), /resource_metadata=/);
+});
+
+test("OAuth can use a hosted confidential client or Cursor's native callback", async () => {
+  const user = await makeUser();
+  for (const [name, callback, method] of [
+    ["Hosted connector", "https://connector.example/oauth/callback", "client_secret_post"],
+    ["Cursor", "cursor://anysphere.cursor-mcp/oauth/callback", "none"],
+  ]) {
+    const a = agent(name, callback, method);
+    const transport = await a.start();
+    const { page, back } = await approve(browser(user), a.state.authUrl);
+    assert.ok(back.href.startsWith(`${callback}?`));
+    if (name === "Cursor") assert.match(page.csp, /form-action[^;]* cursor:/);
+    await transport.finishAuth(back.searchParams.get("code"));
+    const client = await a.connect();
+    const { tools } = await client.listTools();
+    assert.equal(tools.find((tool) => tool.name === "search_posts").annotations.readOnlyHint, true);
+    assert.equal(tools.find((tool) => tool.name === "create_draft").annotations.readOnlyHint, false);
+    assert.ok(!tools.some((tool) => tool.name === "publish_draft"));
+    await client.close();
+  }
+});
+
+test("OAuth rejects a resource other than Lumina MCP", async () => {
+  const a = agent();
+  await a.start();
+  const authorization = new URL(a.state.authUrl);
+  authorization.searchParams.set("resource", "https://connector.example/mcp");
+  const result = await browser().go(authorization);
+  assert.equal(result.status, 302);
+  assert.equal(new URL(result.location).searchParams.get("error"), "invalid_target");
 });
 
 test("sign in from the agent: approve, get the allowed tools, refresh, disconnect", async () => {
@@ -313,7 +365,10 @@ test("apps can't register unsafe return addresses", async () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ client_name: "x", redirect_uris, token_endpoint_auth_method: "none" }),
     });
-  for (const bad of [["http://evil.example/cb"], ["https://ok.example/cb#frag"], ["https://u:p@ok.example/cb"]]) {
+  for (const bad of [
+    ["http://evil.example/cb"], ["https://ok.example/cb#frag"], ["https://u:p@ok.example/cb"],
+    ["evil://anysphere.cursor-mcp/oauth/callback"], ["cursor://anysphere.cursor-mcp/other"],
+  ]) {
     const res = await register(bad);
     assert.equal(res.status, 400, bad[0]);
     assert.equal((await res.json()).error, "invalid_client_metadata");
